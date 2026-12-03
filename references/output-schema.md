@@ -1,101 +1,104 @@
-# result.json 输出契约（论文转学术 PPT）
+# result.json 输出契约规范（论文转学术 PPT）
 
-本文件是 `/app/output/result.json` 的权威结构定义。优先级：正式 `output_contract`（来自 `/input/case.json`）> 本默认结构。
+本文件是 `/app/output/result.json` 的权威 Schema 定义。优先级仲裁：`case.json` 中的 `output_contract` > `task.md` 显式要求 > 本默认结构。
 
-## 1. 顶层封套
+## 1. 顶层封套（Top-Level Envelope）
 
-| 字段 | 必填 | 类型 | 说明 |
+| 字段 | 必填 | 类型 | 校验约束与说明 |
 |-|-|-|-|
-| `case_id` | 是 | string | 与 `/input/case.json` 的 case_id 一致 |
-| `status` | 是 | enum | `success` / `partial` / `failed` / `stuck` |
-| `status_reason` | 非 success 必填 | string | 缺失、失败原因、可人工接管位置 |
-| `result` | 是 | object | 见 §2 |
-| `evidence` | 是（可空数组） | array | 见 §3 |
-| `uncertainty` | 是 | object | 四分类：not_reported / uncertain / inferred / conflicts |
-| `sources` | 是 | array | 真实输入路径及读取状态 |
-| `change_record` | 是 | array | 关键处理步骤、取舍及理由 |
+| `case_id` | 是 | `string` | 非空字符串，必须与 `/input/case.json` 中的 `case_id` 完全一致 |
+| `status` | 是 | `enum` | 仅限 `"success"` / `"partial"` / `"failed"` / `"stuck"` |
+| `status_reason` | 非 success 必填 | `string` | 当 `status != "success"` 时必须非空，写明缺失项、降级原因及人工接管建议 |
+| `result` | 是 | `object` | 任务核心输出对象，见 §2 |
+| `evidence` | 是 | `array` | 证据条目数组（仅当完全失败时可为空数组 `[]`），见 §3 |
+| `uncertainty` | 是 | `object` | 必须包含 `not_reported`、`uncertain`、`inferred`、`conflicts` 四个数组字段，见 §4 |
+| `sources` | 是 | `array` | 实际读取的输入文件清单及可读性状态，见 §5 |
+| `change_record` | 是 | `array` | 关键决策、页数裁剪、模板降级与渲染验证记录，见 §5 |
 
-## 2. result（task_type = paper_to_ppt）
+## 2. `result` 核心对象（`task_type = "paper_to_ppt"`）
 
 ```json
 {
   "task_type": "paper_to_ppt",
+  "audience": "学术同行",
+  "duration_minutes": 10,
+  "max_slides": 10,
   "narrative_outline": {
-    "research_question": "",
-    "background_gap": "",
-    "methods": "",
-    "key_evidence": [ ],
-    "conclusions": "",
-    "limitations": ""
+    "research_question": "论文核心科学问题",
+    "background_gap": "现有研究不足与切入点（区分作者原话与归纳）",
+    "methods": "核心方法架构、实验设置、数据集与基线对照",
+    "key_evidence": [
+      {
+        "ref": "Fig. 2 / Table 1",
+        "claim": "该图表支撑的核心定量/定性结论",
+        "evidence_refs": ["E003"]
+      }
+    ],
+    "conclusions": "作者明确得出的核心结论（不擅自拔高）",
+    "limitations": "作者声明局限 + Agent 识别的潜在边界条件"
   },
-  "slides": [ ],
+  "slides": [],
   "deck_file": "deck.pptx",
   "render_file": "deck.pdf"
 }
 ```
 
-### narrative_outline（主线）
+### `slides` 数组项（每项对应一页幻灯片，严格一页一主张）
 
-| 字段 | 说明 |
-|-|-|
-| `research_question` | 论文实际回答的问题 |
-| `background_gap` | 背景与缺口（区分作者原话与 Agent 归纳） |
-| `methods` | 核心方法、关键条件/参数、对照/指标 |
-| `key_evidence` | 支撑主结论的关键图/表/公式及对应结论，逐条回源 |
-| `conclusions` | 作者结论（不拔高） |
-| `limitations` | 作者声明局限 + Agent 识别的潜在局限（分开写） |
+| 字段 | 必填 | 类型 | 说明 |
+|-|-|-|-|
+| `slide_id` | 是 | `string` | 唯一递增编号，如 `"S01"`, `"S02"` |
+| `role` | 是 | `enum` | 叙事角色：`"title"` / `"background"` / `"method"` / `"result"` / `"discussion"` / `"conclusion"` |
+| `title` | 是 | `string` | 幻灯片主标题（内容页必须采用主张式标题，直接点明本页结论） |
+| `claim` | 是 | `string` | 本页唯一核心主张（与 `title` 语义一致，可更完整） |
+| `key_points` | 是 | `array[string]` | 2–4 条支撑要点，短语化表达（封面/致谢页可为副标题信息） |
+| `figures_tables_refs` | 是 | `array[string]` | 本页引用的原论文图表/公式编号，如 `["Fig. 2", "Eq. (3)"]`，无则 `[]` |
+| `evidence_refs` | 是 | `array[string]` | 支撑本页主张的证据 ID 列表，如 `["E003", "E004"]`，封面页可为 `["E001"]` |
+| `speaker_notes` | 是 | `string` | 演讲者口头备注（包含过渡语、深度解读与 Q&A 备选，不照念 `key_points`） |
+| `layout_ref` | 是 | `string` | 实际使用的模板 Layout 名称（如 `"Title and Content"` 或 `"Two Content"`） |
 
-### slides（页级结构，一页一主张）
-
-每项：
-
-| 字段 | 说明 |
-|-|-|
-| `slide_id` | 稳定编号（如 S01） |
-| `title` | 页标题（即主张） |
-| `claim` | 本页唯一主张 |
-| `key_points` | 2–4 条支撑要点（可讲述短语） |
-| `figures_tables_refs` | 本页引用的图/表/公式编号 |
-| `evidence_refs` | 证据 ID 列表（如 ["E003"]） |
-| `speaker_notes` | 讲解备注（与页面文字分离） |
-| `layout_ref` | 使用的模板布局名（如 "Title and Content"） |
-| `role` | 主线位置：background / method / result / discussion / conclusion |
-
-## 3. evidence 条目
+## 3. `evidence` 数组项（双轨证据链）
 
 ```json
 {
   "evidence_id": "E001",
   "source_id": "P1",
-  "claim": "可独立核验的单一主张",
+  "claim": "可独立核验的单一原子陈述",
   "kind": "reported",
   "depends_on": null,
   "reasoning": null,
   "anchor": {
-    "page": 5, "printed_page": "217", "section": "3.2 Results",
-    "figure": "Fig. 2", "table": null, "equation": null,
-    "quote": "原文精确短引文"
+    "page": 5,
+    "printed_page": "1024",
+    "section": "3.2 Main Results",
+    "figure": "Fig. 2",
+    "table": null,
+    "equation": null,
+    "quote": "原文精确短引文（保留原始数字与单位）"
   },
-  "interpretation": "此证据支持什么/不能支持什么"
+  "interpretation": "说明该证据直接支持哪一页的主张，以及其适用前提/不能外推的边界"
 }
 ```
 
-- `kind` ∈ `reported` / `inferred`；`inferred` 必填 `depends_on`（证据 ID 数组）与 `reasoning`。
-- `anchor` 至少含 `page` 或 `section`；图/表/公式尽量给编号。
-- 每页主张的 `evidence_refs` 必须能在 `evidence` 数组中找到对应 ID。
+**强校验约束**：
+1. `evidence_id` 全局唯一（推荐 `E001`, `E002`...），所有 `slides[*].evidence_refs` 与 `narrative_outline.key_evidence[*].evidence_refs` 中的 ID 必须在此数组中存在定义。
+2. `kind` 仅限 `"reported"` 或 `"inferred"`：
+   - `"reported"`：论文原文明确陈述的事实、数据或结论；
+   - `"inferred"`：Agent 综合多处原文信息归纳得出的对比或趋势，此时 `depends_on`（非空 `evidence_id` 数组）与 `reasoning`（非空推理说明）**均必填**。
+3. `anchor` 必须为对象，且 `page`（PDF 物理页码，整数）或 `section`（章节号/名称）至少有一项非空。
 
-## 4. uncertainty 四分类
+## 4. `uncertainty` 四分类（诚实披露边界）
 
-- `not_reported`：原文未报告且无法可靠推出（"未报告"≠"不存在"）。
-- `uncertain`：表述不清、提取不可靠、图表为图片无法读精确值等。
-- `inferred`：汇总 `kind=inferred` 的证据 ID 及一句话推理。
-- `conflicts`：论文内部、任务要求与原文、不同来源之间的实质冲突（含位置）。
+```json
+"uncertainty": {
+  "not_reported": ["原文未报告超参数 X 的敏感性分析（P1 §4）"],
+  "uncertain": ["Fig. 3(b) 为低分辨率位图，仅能读取上升趋势，无法确认精确数值"],
+  "inferred": ["[E007] 综合 Table 1 与 Table 3 推断该方法在低资源场景下延迟降低约 35%"],
+  "conflicts": ["task.md 要求 12 页，case.json max_slides=10，已按 case.json 收敛为 10 页"]
+}
+```
 
-## 5. sources 与 change_record
+## 5. `sources` 与 `change_record`
 
-- `sources`：每条含 `source_id`、`path`、`type`（paper/supplement/template/deck/external）、`readable`、备注。
-- `change_record`：每条含 `step`、`reason`；记录主线提取、页结构设计、模板适配、渲染等关键取舍。
-
-## 6. 与 slides.md 的关系
-
-`slides.md` 是页级大纲 + 讲解备注的人类可读视图，正文证据引用写 `[E001]`，必须与 `result.json` 的 `evidence` 数组一致。核验用 `scripts/validate_notes.py`。
+- **`sources` 条目**：`{"source_id": "P1", "path": "/input/paper.pdf", "type": "paper", "readable": true, "notes": "共 12 页，文本层完整"}`（`type` 可选 `paper` / `supplement` / `template` / `deck` / `external`）。
+- **`change_record` 条目**：`{"step": "slide_budgeting", "reason": "因时长限制 8 分钟，将次要消融表 Table 4 合并入 S07 演讲备注"}`。
