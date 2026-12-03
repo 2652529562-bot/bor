@@ -15,14 +15,16 @@ submission/
 ├── SKILL.md
 ├── references/
 │   ├── output-schema.md       # result.json 封套与字段字典
+│   ├── page-design.md         # 页结构设计规则（页角色/标题/要点/密度/防溢出）
 │   ├── quality-checklist.md   # 四项验收标准（讲得通/分得清/找得回/用得上）
+│   ├── scoring-rubric.md      # 可复用评分表 + 公平对照方法
 │   └── exception-handling.md  # PPT 异常与降级策略
 ├── templates/
 │   └── slide-outline.md       # 页级大纲 + 讲解备注模板
 ├── scripts/
 │   ├── validate_result.py     # result.json 结构校验器（标准库）
 │   └── validate_notes.py      # slides.md 证据 ID 交叉核验器（标准库）
-└── assets/example/example.md  # 合成格式示例（非正式案例）
+└── assets/example/example.md  # 真实演示（Attention Is All You Need 页级大纲）
 ```
 
 ## 3. 调用方式
@@ -43,9 +45,9 @@ submission/
 
 1. **输入契约优先**：先读 case.json/task.md/模板/论文，以真实值为准。
 2. **主线提取**：问题→方法→关键证据→结论→局限，主结论与支撑细节分层。
-3. **一页一主张**：页级离散表达，长段落改写为可讲述短语，控制信息密度。
+3. **一页一主张**：页级离散表达，长段落改写为可讲述短语，控制信息密度；具体规则见 `references/page-design.md`。
 4. **页级证据映射**：每页回链图/表/公式/章节/页码，保留编号/单位/图注。
-5. **模板适配**：映射到模板布局占位符，保留母版/配色/页脚，不缩放压字号。
+5. **模板适配**：枚举母版/布局占位符，映射内容到占位符，保留母版/配色/页脚，不缩放压字号。
 6. **渲染检查**：导出 PDF 逐页核对字体/溢出/版式。
 
 ## 6. 依赖
@@ -69,4 +71,10 @@ python scripts/validate_notes.py --notes /app/output/slides.md --result /app/out
 
 ## 9. GitHub 作品链接
 
-提交时在根目录 `GITHUB_URL.txt` 第一行填写公开可访问的 GitHub 链接。当前为占位符，提交前必须替换。
+根目录 `GITHUB_URL.txt` 第一行为公开可访问的 GitHub 链接（评审无需登录即可打开并找到本次作品）。
+
+## 10. 增益与创新证据（复用说明）
+
+- 质量/效率增益的可验证方法见 `references/scoring-rubric.md`（可复用评分表 + 公平对照方法）。
+- 实际增益以平台 3 个固定案例的"基础 Agent vs Skill Agent"对照为准，本 Skill 不伪造对照数据。
+- 真实演示见 `assets/example/example.md`（Attention Is All You Need，含冲突项如实标注）。

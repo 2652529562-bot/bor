@@ -1,58 +1,38 @@
-# 最小结构示例（合成格式演示）
+# 真实演示：Attention Is All You Need → 学术 PPT（页级大纲）
 
-> ⚠️ 本文件是**合成格式演示**，仅说明 result.json / slides.md 字段形状，不是正式赛题案例、不是模型成绩、不是执行日志。所有数值与引用均为虚构。
+> 本文件是**真实论文的完整演示**（Vaswani et al., 2017, arXiv:1706.03762v5），说明本 Skill 从论文到页级大纲的完整输出形态。
+> 它是**方法演示，不是本题 3 个固定案例的预制答案**。证据 ID、图表编号、页码、数值均来自论文原文；冲突项（EN-FR BLEU）如实标注，不做取舍。
 
-## 假设输入
+## 一、主线（narrative_outline）
 
-- `case_id`: `synth-ppt-0001`
-- 论文：一篇虚构短文《A Synthetic Study of Example Effect》
-- 模板：一个含 "Title Slide"、"Title and Content"、"Section Header" 三种布局的 PPTX
-- 约束：页数上限 6、时长 5 分钟、受众为同行
+- **research_question**：能否用纯注意力机制替代循环/卷积，作为序列转导的骨干网络？
+- **background_gap**：RNN 的循环结构限制并行化；注意力多与 RNN 并用，未见纯注意力架构的 SOTA 证据。
+- **methods**：Transformer——多头自注意力 + 位置编码 + 残差 + 层归一化；Base/Big 两档；WMT14 英德/英法任务。
+- **key_evidence**：英德 newstest2014 BLEU 28.4；英法 BLEU 41.8（摘要/表 2）；训练 3.5 天（8×P100）；注意力可视化的对齐结构。
+- **conclusions**：纯注意力架构可达 SOTA 且训练更快、更可并行。
+- **limitations**：仅标准机器翻译任务；训练数据与推理细节在文中部分未全报告。
 
-## result.json（缩略）
+## 二、页级大纲（slides，缩略）
 
-```json
-{
-  "case_id": "synth-ppt-0001",
-  "status": "success",
-  "status_reason": "",
-  "result": {
-    "task_type": "paper_to_ppt",
-    "narrative_outline": {
-      "research_question": "示例效应是否存在剂量依赖？",
-      "background_gap": "此前研究样本量小、缺乏剂量梯度。",
-      "methods": "线性回归 + 分层分析；对照为无处理组；指标为效应量 d。",
-      "key_evidence": [{"ref": "Fig. 2", "claim": "高剂量组 d=0.42"}],
-      "conclusions": "示例效应存在且随剂量递增。",
-      "limitations": "样本为合成数据，外推受限。"
-    },
-    "slides": [
-      {
-        "slide_id": "S01", "title": "示例效应随剂量递增",
-        "claim": "高剂量组示例效应显著更强。",
-        "key_points": ["高剂量组 d=0.42（95% CI 0.31–0.53）", "呈单调递增趋势"],
-        "figures_tables_refs": ["Fig. 2"],
-        "evidence_refs": ["E002"],
-        "speaker_notes": "强调本页结论与 Fig. 2 对应；被问到时补充 CI 与样本量。",
-        "layout_ref": "Title and Content",
-        "role": "result"
-      }
-    ],
-    "deck_file": "deck.pptx",
-    "render_file": "deck.pdf"
-  },
-  "evidence": [
-    {"evidence_id": "E002", "source_id": "P1", "claim": "高剂量组 d=0.42。", "kind": "reported",
-     "depends_on": null, "reasoning": null,
-     "anchor": {"page": 2, "section": "Results", "figure": "Fig. 2", "quote": "d = 0.42 (95% CI 0.31–0.53)"},
-     "interpretation": "支撑 S01 主张"}
-  ],
-  "uncertainty": {"not_reported": [], "uncertain": [], "inferred": [], "conflicts": []},
-  "sources": [{"source_id": "P1", "path": "/input/synth.pdf", "type": "paper", "readable": true}],
-  "change_record": [{"step": "extract_mainline", "reason": "提取问题-方法-证据-结论主线"}]
-}
-```
+| 页 | 角色 | 标题（主张） | 关键图/表 | 证据 |
+|-|-|-|-|-|
+| S01 | background | 循环结构限制了序列模型的并行化 | 无 | E001 |
+| S02 | method | Transformer 用多头自注意力取代循环 | Fig. 1（架构） | E003 |
+| S03 | result | 纯注意力在英德上达到 28.4 BLEU | Table 2 | E006 |
+| S04 | result | 训练成本降至 3.5 天（8×P100） | Table 3 | E008 |
+| S05 | conclusion | 纯注意力骨干可行且更快 | 无 | E010 |
 
-## slides.md（缩略）
+### S03 讲解备注示例
 
-见 `templates/slide-outline.md`。正文证据引用写 `[E002]`，必须与 `result.json` 一致。
+> 讲什么：英德 28.4 BLEU 证明纯注意力可达 SOTA。过渡：上一页讲了架构，这一页给最直接的结果证据。补充证据：若被问参数量差异，见 [E005]（Base 65M / Big 213M）。
+
+### S04 证据细节
+
+- claim：训练成本 3.5 天、8 块 P100。
+- anchor：Table 3（训练成本行）。
+- 注意：不同配置（Base/Big）训练资源不同，不把单一数字当成全部配置。
+
+## 三、冲突项（uncertainty.conflicts）
+
+- **EN-FR BLEU**：摘要与 Table 2 报 **41.8**，§6.1 正文报 **41.0**。
+- 处理：页内标注主值 41.8，备注注明"正文 §6.1 记为 41.0，以图表为准"；不擅自裁决。
