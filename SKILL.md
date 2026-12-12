@@ -122,9 +122,18 @@ description: >
      - 字体缺失导致的异常换行或乱码（记录至 `change_record`）。
    - 发现任何溢出或重叠，立即精简文本或微调框体坐标后重新生成并导出验证。
 
-### Step 8：三端自动化机器校验与终审
+### Step 8：严谨性终审与三端自动化机器校验
 
-依次运行全套校验脚本，确保全部返回退出码 `0`：
+1. **严谨性终审（先于脚本）**：按 `references/verification-protocol.md` 逐条执行六类守恒检查：
+   - 数值/单位/精度/正负方向/成立条件五要素守恒（每个数字可回溯到 `anchor.quote`）；
+   - 图表编号在论文中真实存在且引用内容一致，示意图不写成实验数据；
+   - 限定词强度不高于原文（"可能"不得升格为"证明"）；
+   - 专有名词/方法名/数据集名拼写一致，基线结果不写成本文贡献；
+   - 每页 `claim` 有页级金标准（`evidence` 的 `anchor` + `quote`）；
+   - `uncertainty` 四分类如实填写，缺项/冲突/推断不留空。
+   任一项不通过且无法修复，`status` 降级为 `partial` 并在 `status_reason` 说明。
+
+2. **三端自动化校验**：依次运行全套校验脚本，确保全部返回退出码 `0`：
 
 ```bash
 python scripts/validate_result.py /app/output/result.json --case /input/case.json
@@ -132,7 +141,9 @@ python scripts/validate_notes.py --notes /app/output/slides.md --result /app/out
 python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/result.json --case /input/case.json
 ```
 
-校验通过后，对照 `references/quality-checklist.md` 与 `references/scoring-rubric.md` 完成最终质量复核，确保 `/app/output/` 仅包含正式交付物。
+3. **量化自评**：运行 `python scripts/compare_gain.py --result /app/output/result.json --pptx /app/output/deck.pptx --notes /app/output/slides.md`，确认六维评分无明显短板（主线/一页一主张/证据/备注/模板/渲染）。
+
+4. 校验通过后，对照 `references/quality-checklist.md` 与 `references/scoring-rubric.md` 完成最终质量复核，确保 `/app/output/` 仅包含正式交付物。
 
 ---
 
@@ -150,6 +161,7 @@ python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/resul
 - `references/output-schema.md`：`result.json` 权威结构契约与字段字典。
 - `references/pptx-layout-rules.md`：PPTX 排版尺寸、字号阈值、图文双栏与防溢出工程规范。
 - `references/quality-checklist.md`：四项验收标准自检清单。
+- `references/verification-protocol.md`：严谨性终审协议（数值守恒/图表核对/限定词强度/金标准）。
 - `references/scoring-rubric.md`：可复用学术 PPT 量化评分表（自评/互评通用标准）。
 - `references/exception-handling.md`：输入、模板、渲染与语义异常降级策略。
 - `templates/slide-outline.md`：`slides.md` 页级大纲与三段式演讲备注模板。
@@ -158,3 +170,4 @@ python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/resul
 - `scripts/validate_result.py`：`result.json` 深度结构与双轨证据闭环校验器。
 - `scripts/validate_notes.py`：`slides.md` 与 `result.json` 双向引用交叉核验器。
 - `scripts/validate_pptx.py`：`deck.pptx` 实体文件页数、标题匹配、占位符文本与防溢出校验器。
+- `scripts/compare_gain.py`：六维量化评分器（增益可验证性/公平对照工具）。

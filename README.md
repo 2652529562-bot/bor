@@ -20,6 +20,7 @@ submission/
 │   ├── output-schema.md              # result.json 完整结构契约与字段字典
 │   ├── pptx-layout-rules.md          # PPTX 字号下限、安全边距、图文比例与防溢出工程规范
 │   ├── quality-checklist.md          # 四项验收标准（讲得通/分得清/找得回/用得上）自检表
+│   ├── verification-protocol.md      # 严谨性终审协议（数值守恒/图表核对/限定词强度/金标准）
 │   ├── scoring-rubric.md             # 可复用 100 分制学术 PPT 量化评分表（生态复用资产）
 │   └── exception-handling.md         # 输入、模板、渲染与语义异常降级矩阵
 ├── templates/
@@ -29,7 +30,8 @@ submission/
 │   ├── inspect_template.py           # 模板 PPTX 母版/布局/占位符坐标测绘器
 │   ├── validate_result.py            # result.json 结构与双轨证据闭环校验器（纯标准库）
 │   ├── validate_notes.py             # slides.md 与 result.json 页序及证据 ID 交叉核验器
-│   └── validate_pptx.py              # deck.pptx 实体文件页数、标题匹配与防溢出校验器
+│   ├── validate_pptx.py              # deck.pptx 实体文件页数、标题匹配与防溢出校验器
+│   └── compare_gain.py               # 六维量化评分器（公平对照 / 增益可验证性）
 └── assets/
     └── example/
         ├── example.md                # 端到端完整格式与映射示例（输入 + JSON + slides.md）
@@ -70,6 +72,9 @@ python scripts/validate_notes.py --notes /app/output/slides.md --result /app/out
 
 # 5. 校验生成的 deck.pptx 实体文件与 result.json 匹配度及溢出风险
 python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/result.json --case /input/case.json
+
+# 6. 六维量化自评（增益可验证性：对基础 Agent 与 Skill 产物分别打分求差）
+python scripts/compare_gain.py --result /app/output/result.json --pptx /app/output/deck.pptx --notes /app/output/slides.md
 ```
 
 ## 6. GitHub 仓库链接
