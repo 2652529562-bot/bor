@@ -139,11 +139,14 @@ def main() -> int:
 
     try:
         info = inspect_with_pptx(p)
-    except ImportError:
-        info = inspect_with_stdlib(p)
     except Exception as exc:
-        print(f"[FAIL] 解析 PPTX 失败: {exc}", file=sys.stderr)
-        return 1
+        if not isinstance(exc, ImportError):
+            print(f"[WARN] python-pptx 解析失败（{exc}），回退标准库解析", file=sys.stderr)
+        try:
+            info = inspect_with_stdlib(p)
+        except Exception as exc2:
+            print(f"[FAIL] 标准库解析模板也失败: {exc2}", file=sys.stderr)
+            return 1
 
     rendered = json.dumps(info, ensure_ascii=False, indent=2)
     if args.output:

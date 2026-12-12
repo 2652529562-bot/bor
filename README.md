@@ -28,6 +28,9 @@ submission/
 ├── scripts/
 │   ├── inspect_env.py                # 运行环境与外部工具（pptx/fitz/soffice）可用性探针
 │   ├── inspect_template.py           # 模板 PPTX 母版/布局/占位符坐标测绘器
+│   ├── build_pptx.py                 # result.json → 原生 deck.pptx 构建器（自适应字号/防重叠/表格/备注）
+│   ├── extract_figures.py            # 论文 PDF 图注定位与高清图表裁切（PNG + figures_manifest.json）
+│   ├── verify_render.py              # PPTX 几何碰撞 + PDF 导出 + 像素级溢出/空白巡检
 │   ├── validate_result.py            # result.json 结构与双轨证据闭环校验器（纯标准库）
 │   ├── validate_notes.py             # slides.md 与 result.json 页序及证据 ID 交叉核验器
 │   ├── validate_pptx.py              # deck.pptx 实体文件页数、标题匹配与防溢出校验器
@@ -64,19 +67,25 @@ python scripts/inspect_env.py -o /app/work/env_report.json
 # 2. 模板布局与占位符测绘
 python scripts/inspect_template.py /input/template.pptx -o /app/work/template_map.json
 
-# 3. 从 result.json 确定性构建原生可编辑 deck.pptx（含备注/字号/图片等比缩放）
+# 3. 论文 PDF 高清图表提取（图注定位 + 裁切 + 清单）
+python scripts/extract_figures.py /input/paper.pdf -o /app/work/figures
+
+# 4. 从 result.json 确定性构建原生可编辑 deck.pptx（自适应字号/防重叠/表格/备注）
 python scripts/build_pptx.py --result /app/output/result.json -o /app/output/deck.pptx --template /input/template.pptx
 
-# 4. 校验 result.json 结构与证据引用闭环
+# 5. 渲染巡检闭环（几何碰撞 + PDF 导出 + 像素级溢出/空白）
+python scripts/verify_render.py /app/output/deck.pptx -o /app/work/render_report.json --pdf-out /app/output/deck.pdf
+
+# 6. 校验 result.json 结构与证据引用闭环
 python scripts/validate_result.py /app/output/result.json --case /input/case.json
 
-# 5. 校验 slides.md 与 result.json 页序及证据 ID 双向一致性
+# 7. 校验 slides.md 与 result.json 页序及证据 ID 双向一致性
 python scripts/validate_notes.py --notes /app/output/slides.md --result /app/output/result.json
 
-# 6. 校验生成的 deck.pptx 实体文件与 result.json 匹配度及溢出风险
+# 8. 校验生成的 deck.pptx 实体文件与 result.json 匹配度及溢出风险
 python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/result.json --case /input/case.json
 
-# 7. 六维量化自评（增益可验证性：对基础 Agent 与 Skill 产物分别打分求差）
+# 9. 六维量化自评（增益可验证性：对基础 Agent 与 Skill 产物分别打分求差）
 python scripts/compare_gain.py --result /app/output/result.json --pptx /app/output/deck.pptx --notes /app/output/slides.md
 ```
 

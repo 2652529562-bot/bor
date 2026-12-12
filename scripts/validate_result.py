@@ -18,8 +18,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
+
+# 数值+单位模式（用于内容守恒告警；仅告警不阻断）
+NUM_PAT = re.compile(r"\d+(?:\.\d+)?\s*(?:GB|MB|KB|TB|%|BLEU|ms|s\b|h\b|倍|x|×|k\b|M\b|nm|μm|mm|cm|mL|μL|mg|μg|g\b)")
 
 ALLOWED_STATUS = {"success", "partial", "failed", "stuck"}
 ALLOWED_KIND = {"reported", "inferred"}
@@ -132,13 +136,15 @@ def main() -> int:
             anchor = ev.get("anchor")
             if not isinstance(anchor, dict) or (anchor.get("page") is None and not str(anchor.get("section") or "").strip()):
                 errors.append(f"evidence[{i}] ({eid}) anchor 至少需要 page 或 section")
+            if ev.get("kind") == "reported" and isinstance(anchor, dict) and not str(anchor.get("quote") or "").strip():
+                warnings.append(f"evidence[{i}] ({eid}) reported 证据缺 anchor.quote 原文短引文，无法快速复核")
 
         # 二次检查 inferred depends_on 引用有效性
         for i, ev in enumerate(evidence):
             if isinstance(ev, dict) and ev.get("kind") == "inferred":
                 eid = ev.get("evidence_id")
                 for dep in ev.get("depends_on") or []:
-                    if dep not in defined_eids:
+                    if not isinstance(dep, str) or dep not in defined_eids:
                         errors.append(f"evidence[{i}] ({eid}) depends_on 引用了不存在的 ID: {dep!r}")
                     elif dep == eid:
                         errors.append(f"evidence[{i}] ({eid}) depends_on 不能自引用")
@@ -164,7 +170,7 @@ def main() -> int:
                 for j, ke in enumerate(ke_list):
                     if isinstance(ke, dict):
                         for eref in ke.get("evidence_refs") or []:
-                            if eref not in defined_eids:
+                            if not isinstance(eref, str) or eref not in defined_eids:
                                 errors.append(f"narrative_outline.key_evidence[{j}] 引用了不存在的证据 ID: {eref!r}")
 
         slides = res.get("slides")
@@ -217,7 +223,7 @@ def main() -> int:
                     if len(erefs) == 0 and role != "title":
                         warnings.append(f"slides[{i}] ({sid}) evidence_refs 为空，缺少证据锚定")
                     for eref in erefs:
-                        if eref not in defined_eids:
+                        if not isinstance(eref, str) or eref not in defined_eids:
                             errors.append(f"slides[{i}] ({sid}) 引用了不存在的证据 ID: {eref!r}")
                         else:
                             cited_in_slides.add(eref)
@@ -225,6 +231,40 @@ def main() -> int:
             unused_eids = sorted(defined_eids - cited_in_slides)
             if unused_eids:
                 warnings.append(f"evidence 中存在未被任何 slide 引用的条目: {', '.join(unused_eids)}")
+
+            # 6. 内容守恒告警（仅告警不阻断）：数值与图表编号可机器判定的子集
+            quote_pool = {}
+            for ev in evidence:
+                if isinstance(ev, dict) and isinstance(ev.get("evidence_id"), str):
+                    a = ev.get("anchor")
+                    quote_pool[ev["evidence_id"]] = str(a.get("quote") or "") if isinstance(a, dict) else ""
+            for i, s in enumerate(slides):
+                if not isinstance(s, dict):
+                    continue
+                sid = s.get("slide_id", "?")
+                text_blob = " ".join([
+                    str(s.get("title") or ""), str(s.get("claim") or ""),
+                    " ".join(str(x) for x in (s.get("key_points") or [])),
+                ])
+                cited = [e for e in (s.get("evidence_refs") or []) if isinstance(e, str)]
+                all_quotes = " ".join(quote_pool.values())
+                untraceable = []
+                for m in NUM_PAT.finditer(text_blob):
+                    tok = m.group(0)
+                    if all_quotes and tok not in all_quotes:
+                        untraceable.append(tok)
+                if untraceable:
+                    shown = ", ".join(repr(x) for x in untraceable[:3])
+                    more = f" 等 {len(untraceable)} 个" if len(untraceable) > 3 else ""
+                    warnings.append(f"slides[{i}] ({sid}) 数值/单位 {shown}{more} 未在任一证据 quote 中直接出现，请人工复核来源")
+                for ref in (str(x) for x in (s.get("figures_tables_refs") or [])):
+                    found = any(
+                        ref in " ".join(str((ev.get("anchor") or {}).get(k) or "") for k in ("figure", "table", "equation"))
+                        for ev in evidence
+                        if isinstance(ev, dict) and ev.get("evidence_id") in cited
+                    )
+                    if not found:
+                        warnings.append(f"slides[{i}] ({sid}) 引用 {ref} 但本页引用证据的 anchor 未含该编号，请核对图表编号是否存在")
 
         if not str(res.get("deck_file") or "").strip():
             warnings.append("result.deck_file 未填")
@@ -247,7 +287,7 @@ def main() -> int:
         oc = case.get("output_contract")
         if isinstance(oc, dict):
             for f in oc:
-                if f not in res and f not in result:
+                if (not isinstance(res, dict) or f not in res) and f not in result:
                     errors.append(f"缺少 output_contract 声明字段: {f}")
 
     for k in ("sources", "change_record"):

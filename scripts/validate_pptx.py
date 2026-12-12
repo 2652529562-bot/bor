@@ -72,8 +72,10 @@ def inspect_pptx_slides(pptx_path: Path) -> list[dict]:
                 "has_notes": bool(notes_text),
             })
         return slides_info
-    except ImportError:
-        # 标准库 XML 降级解析
+    except Exception as exc:
+        # 标准库 XML 降级解析：python-pptx 未安装，或其解析失败（文件损坏/版本不兼容）时均降级
+        if not isinstance(exc, ImportError):
+            print(f"[WARN] python-pptx 解析失败（{exc}），回退标准库 XML 解析")
         ns = {
             "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
             "a": "http://schemas.openxmlformats.org/drawingml/2006/main",

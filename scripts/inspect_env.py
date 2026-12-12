@@ -31,13 +31,15 @@ CLI_TOOLS = ["soffice", "libreoffice", "pdftoppm", "pdftotext"]
 def check_python_pkg(dist_name: str, import_name: str) -> dict:
     try:
         __import__(import_name)
-        try:
-            ver = importlib.metadata.version(dist_name)
-        except Exception:
-            ver = "installed (unknown version)"
-        return {"available": True, "version": ver}
     except ImportError:
         return {"available": False, "version": None}
+    except Exception as exc:
+        return {"available": False, "version": f"import error: {type(exc).__name__}: {exc}"}
+    try:
+        ver = importlib.metadata.version(dist_name)
+    except Exception:
+        ver = "installed (unknown version)"
+    return {"available": True, "version": ver}
 
 
 def check_cli_tool(cmd: str) -> dict:

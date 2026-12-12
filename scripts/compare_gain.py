@@ -96,41 +96,73 @@ def score_result(result: dict | None, pptx_ok: bool | None, notes_ok: bool | Non
     else:
         scores["template"] = 0
 
-    # 可编辑+可渲染：deck_file + render_file + pptx 实体
-    render_ok = bool(res.get("deck_file")) and bool(res.get("render_file"))
-    if pptx_ok is not None:
-        render_ok = render_ok and pptx_ok
-    scores["render"] = 15.0 if render_ok else (7.5 if res.get("deck_file") else 0)
+    # 可编辑+可渲染：deck_file + render_file 声明 + 实体 PPTX 核验（防字符串骗分）
+    declared = bool(res.get("deck_file")) and bool(res.get("render_file"))
+    if pptx_ok is True:
+        scores["render"] = 15.0 if declared else 7.5
+    elif pptx_ok is None:
+        scores["render"] = 7.5 if declared else 0  # 未核验实体 PPTX，封顶 7.5
+    else:
+        scores["render"] = 0
 
     return scores
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="按 6 维评分表量化论文转 PPT 产物")
-    ap.add_argument("--result", help="result.json 路径")
-    ap.add_argument("--pptx", help="deck.pptx 路径（可选，校验实体文件）")
-    ap.add_argument("--notes", help="slides.md 路径（可选）")
+    ap = argparse.ArgumentParser(description="按 6 维评分表量化论文转 PPT 产物，并计算 baseline→skill 增益")
+    ap.add_argument("--result", help="Skill 产物的 result.json 路径")
+    ap.add_argument("--pptx", help="Skill 产物的 deck.pptx 路径（可选，校验实体文件）")
+    ap.add_argument("--notes", help="Skill 产物的 slides.md 路径（可选）")
+    ap.add_argument("--baseline-result", help="基础 Agent 产物的 result.json 路径（提供后计算增益 Δ）")
+    ap.add_argument("--baseline-pptx", help="基础 Agent 产物的 deck.pptx 路径（可选）")
+    ap.add_argument("--json", help="可选：将增益报告落盘到该 JSON 路径")
     ap.add_argument("--case", help="case.json 路径（可选）")
     args = ap.parse_args()
 
-    result = load_json(args.result)
-    pptx_ok = None
-    if args.pptx:
-        p = Path(args.pptx)
-        pptx_ok = p.exists() and p.stat().st_size > 0
-    notes_ok = None
-    if args.notes:
-        p = Path(args.notes)
-        notes_ok = p.exists() and p.stat().st_size > 0
+    def _pptx_ok(p):
+        if not p:
+            return None
+        path = Path(p)
+        return path.exists() and path.stat().st_size > 0
 
-    scores = score_result(result, pptx_ok, notes_ok)
-    total = round(sum(scores.values()), 1)
+    skill_result = load_json(args.result)
+    skill_scores = score_result(skill_result, _pptx_ok(args.pptx), None)
+    skill_total = round(sum(skill_scores.values()), 1)
+
+    baseline_scores = None
+    baseline_total = None
+    delta = None
+    if args.baseline_result:
+        base_result = load_json(args.baseline_result)
+        baseline_scores = score_result(base_result, _pptx_ok(args.baseline_pptx), None)
+        baseline_total = round(sum(baseline_scores.values()), 1)
+        delta = {k: round(skill_scores[k] - baseline_scores[k], 1) for k, _, _ in DIMENSIONS}
 
     print("维度评分（满分 100）:")
     for key, label, full in DIMENSIONS:
-        bar = "█" * int(scores[key] / full * 20)
-        print(f"  {label:<40} {scores[key]:>5.1f}/{full}  {bar}")
-    print(f"  总计: {total}/100")
+        bar = "█" * int(skill_scores[key] / full * 20)
+        line = f"  {label:<40} {skill_scores[key]:>5.1f}/{full}  {bar}"
+        if delta is not None:
+            d = delta[key]
+            line += f"  Δ{'+' if d >= 0 else ''}{d:.1f}"
+        print(line)
+    print(f"  总计: {skill_total}/100", end="")
+    if baseline_total is not None:
+        print(f"  | 基础 Agent: {baseline_total}/100  | 增益 Δ: {skill_total - baseline_total:+.1f}", end="")
+    print()
+
+    if args.json:
+        out = {
+            "skill_score": skill_total,
+            "skill_dims": skill_scores,
+            "baseline_score": baseline_total,
+            "baseline_dims": baseline_scores,
+            "delta": delta,
+            "gain": round(skill_total - baseline_total, 1) if baseline_total is not None else None,
+            "note": "公平对照需同输入/同模板/同版本；本报告仅来自产物文件，非平台实测。",
+        }
+        Path(args.json).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[PASS] 增益报告已落盘: {args.json}")
     return 0
 
 

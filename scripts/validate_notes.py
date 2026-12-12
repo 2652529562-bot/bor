@@ -42,10 +42,14 @@ def main() -> int:
         print(f"[FAIL] 文件不存在: {args.result}")
         return 2
 
-    notes_text = notes_path.read_text(encoding="utf-8")
+    try:
+        notes_text = notes_path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError) as exc:
+        print(f"[FAIL] slides.md 读取失败: {notes_path}: {exc}")
+        return 2
     try:
         result = json.loads(result_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
         print(f"[FAIL] result.json 解析失败: {exc}")
         return 2
 
@@ -60,7 +64,11 @@ def main() -> int:
     # 2. 证据 ID 交叉核验
     cited = set(ID_RE.findall(notes_text))
     evidence = result.get("evidence", []) if isinstance(result, dict) else []
-    defined = {ev.get("evidence_id") for ev in evidence if isinstance(ev, dict) and ev.get("evidence_id")}
+    defined = {
+        str(ev.get("evidence_id"))
+        for ev in evidence
+        if isinstance(ev, dict) and ev.get("evidence_id")
+    }
 
     invalid = sorted(cited - defined)
     uncited = sorted(defined - cited)
@@ -74,7 +82,8 @@ def main() -> int:
 
     # 3. 页级 ID 同步检查
     md_slides = SLIDE_HDR_RE.findall(notes_text)
-    res_obj = result.get("result", {}) if isinstance(result, dict) else {}
+    res_tmp = result.get("result", {}) if isinstance(result, dict) else {}
+    res_obj = res_tmp if isinstance(res_tmp, dict) else {}
     json_slides = [
         s.get("slide_id")
         for s in (res_obj.get("slides") or [])

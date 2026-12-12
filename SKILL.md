@@ -69,7 +69,10 @@ description: >
    - `methods`：核心机制、架构流程、实验设置、数据集、超参数与基线对照（Baselines）；
    - `key_evidence`：支撑主结论的关键定量/定性证据（绑定具体 `Fig. X`、`Table Y`、`Eq. Z`、原始数值、单位与对比基线）；
    - `conclusions` & `limitations`：作者明确得出的结论（严禁拔高边界）+ 作者声明局限与 Agent 识别的潜在边界条件。
-2. **受众与时长预算矩阵**：
+2. **贡献锚定与三源归类（先定贡献，再排页序，防止段落搬运）**：
+   - 先写一句贡献句并贯穿全 deck：`本文的 <方法> 在 <数据集/任务> 上把 <指标> 从 <基线值> 提升/降低到 <本文值>（<Fig./Table>）`；无单一量化主线（理论/综述类）时改用 `本文解决 <问题> 的关键机制是 <X>`。所有结果页必须服务这句贡献，按「缺口 → 方法 → 证据 → 讨论 → 结论」重排，而不是按论文段落顺序贴页。
+   - 给每页内容打三源标签：`this_work`（本文方法/结果/结论）、`background`（背景与相关工作）、`baseline`（对比基线结果）。`background` 与 `baseline` 页标题必须带归属（如「基线 X 在 B 上达 C」），**严禁把背景或基线写成本文成果**。
+3. **受众与时长预算矩阵**：
    - **短时汇报（≤ 5 分钟，约 5–7 页）**：1 页标题 + 1 页问题与动机 + 1 页核心方法 + 2–3 页最关键主实验对比 + 1 页结论与局限。裁剪次要消融与背景铺垫。
    - **标准汇报（10–15 分钟，约 10–14 页）**：增加方法模块拆解（1–2 页）、主实验对比、关键消融/机制分析、局限与未来工作。
    - **评审/答辩受众**：重点保留基线公平性、统计显著性（p-value / 95% CI / std）、失效案例（Failure Cases）与适用边界。
@@ -77,7 +80,8 @@ description: >
 ### Step 3：页级结构设计（Assertion-Evidence 范式）
 
 1. **一页一主张（One Slide, One Claim）**：
-   - 每页设定唯一 `claim`，且内容页 `title` 必须为**断言式结论句**（例如使用 *“引入分层块路由使 32k 长文本峰值显存降低 46.2%（Table 1）”*，禁止使用 *“实验结果”* 等空泛名词）。
+   - 每页设定唯一 `claim`，且内容页 `title` 必须为**断言式结论句**，回答「谁的方法 → 对哪个基线 → 什么指标 → 变化多少 → 出处（图/表）」五要素：*“本文的分层块路由使 32k 长文本峰值显存较全注意力基线降低 46.2%（Table 1）”*。禁止 *“实验结果”* 等空泛名词，也禁止 *“显存降低 46.2%”* 这类无主语、无基线的半句。
+   - 基线页/背景页标题同样带归属：*“基线 StreamingLLM 在 32k 长度下峰值显存为 28.4 GB（Table 1）”*，不得写成“本文方法降低了显存”。
 2. **信息密度与版式约束**：
    - `key_points` 严格控制在 **2–4 条**；每条为可讲述短语（中文 12–28 字，英文 8–16 词），保留核心指标、数值、单位与对比基线。
    - 凡引用关键图表（`Fig.` / `Table`）的页面，优先匹配双栏布局（左文右图 / 上图下文），保证图文互不遮挡。
@@ -89,8 +93,10 @@ description: >
 1. **构建证据库（`evidence` 数组）**：
    - 为每条支撑论点分配唯一 ID（`E001`, `E002`…）；必填 `source_id`、`claim`、`kind`（`reported` / `inferred`）、`anchor`（含 `page`、`section`、`figure`/`table`/`equation` 及原文精确短引文 `quote`）与 `interpretation`。
    - 凡 `kind == "inferred"`（跨图表/跨段落综合归纳），必须填写 `depends_on`（引用的 `reported` 证据 ID 列表）与 `reasoning`。
+   - 引用的每个 `Fig. X` / `Table Y` / `Eq. Z` 必须在论文中真实存在，且其内容与本页 `claim` 一致（架构示意图不得写成实验性能数据；`Table` 中的数值与 `key_points` 一致）。编号不存在或内容不符时，删除该引用并改写 `claim`，不得保留悬空编号。
 2. **高保真图表提取（当 `fitz`/`pdfplumber`/`Pillow` 可用时）**：
-   - 从论文 PDF 中按需截取/渲染关键 `Fig.`（200–300 DPI PNG 存入 `/app/work/figures/`），记录原始像素宽高以便 Step 6 等比缩放嵌入。
+   - 首选运行 `python scripts/extract_figures.py /input/paper.pdf -o /app/work/figures`，自动定位图注（Figure/Fig./图）并高分辨率裁切插图，产出 PNG 与 `figures_manifest.json`；工具不可用时再手工按需截取/渲染（200–300 DPI PNG 存入 `/app/work/figures/`）。
+   - 将每页要嵌入的图在对应 `slide` 的 `figure_files` 中登记 `ref`/`path`/`caption`，`ref` 与 `figures_tables_refs` 一一对应，供 Step 6 确定性嵌入（无图则 `[]`）。
    - **严格区分**：方法架构示意图（Schematic）绝不写成实验性能数据；对比基线（Baseline）指标绝不张冠李戴为本文贡献。
 
 ### Step 5：演讲备注编写（口语化、与页面文字分离）
@@ -99,6 +105,7 @@ description: >
    - **【衔接与开场】**：如何承接上一页逻辑自然引出本页核心主张；
    - **【深度解读】**：用口语化学术语言解释图表/公式背后的因果机制（**严禁逐字照念 PPT 屏幕上的 `key_points`**）；
    - **【Q&A 预判】**：受众/评委最可能追问的实验前提、样本量或局限，并标注关联证据 `[E00X]`。
+2. 先照 `templates/slide-outline.md` §2.1 的**已填写示例**写第一页，再按同样颗粒度写满全 deck。Q&A 必须绑定一条真实证据或局限（原文未报告就写"原文未报告"），**禁止"这进一步验证了有效性"之类的空话**。
 
 ### Step 6：模板适配与 `deck.pptx` 程序化生成
 
@@ -115,27 +122,13 @@ description: >
 
 ### Step 7：PDF 导出与视觉渲染闭环巡检
 
-1. **无头导出 PDF**：
-   - 若 `soffice` 可用，执行 `soffice --headless --convert-to pdf /app/output/deck.pptx --outdir /app/work/`，确认生成成功后移至 `/app/output/deck.pdf`。
-2. **逐页视觉巡检**：
-   - 若 `pdftoppm` / `fitz` 可用，将 `deck.pdf` 逐页渲染为 150 DPI PNG 至 `/app/work/preview/`，逐页核查：
-     - 文本是否超出文本框边界或遮挡母版页脚/Logo；
-     - 图片是否缺失、拉伸或覆盖文字；
-     - 字体缺失导致的异常换行或乱码（记录至 `change_record`）。
-   - 发现任何溢出或重叠，立即精简文本或微调框体坐标后重新生成并导出验证。
+1. **确定性渲染巡检（首选）**：运行 `python scripts/verify_render.py /app/output/deck.pptx -o /app/work/render_report.json [--pdf-out /app/output/deck.pdf]`，脚本自动完成几何碰撞检测、LibreOffice 导出 PDF 与逐页像素级溢出/空白巡检，输出结构化报告；报告有 WARN 时按提示精简文本或微调坐标后重新生成。
+2. **无头导出 PDF（回退）**：若 `verify_render.py` 依赖的 `soffice`/`pdftoppm` 不可用，执行 `soffice --headless --convert-to pdf /app/output/deck.pptx --outdir /app/work/`，确认生成成功后移至 `/app/output/deck.pdf`。
+3. **逐页视觉巡检（回退）**：若 `pdftoppm` / `fitz` 可用，将 `deck.pdf` 逐页渲染为 150 DPI PNG 至 `/app/work/preview/`，逐页核查文本溢出/图片缺失/字体乱码；发现异常立即精简文本或微调框体坐标后重新生成并导出验证。
 
-### Step 8：严谨性终审与三端自动化机器校验
+### Step 8：三端机器校验与轻量终审
 
-1. **严谨性终审（先于脚本）**：按 `references/verification-protocol.md` 逐条执行六类守恒检查：
-   - 数值/单位/精度/正负方向/成立条件五要素守恒（每个数字可回溯到 `anchor.quote`）；
-   - 图表编号在论文中真实存在且引用内容一致，示意图不写成实验数据；
-   - 限定词强度不高于原文（"可能"不得升格为"证明"）；
-   - 专有名词/方法名/数据集名拼写一致，基线结果不写成本文贡献；
-   - 每页 `claim` 有页级金标准（`evidence` 的 `anchor` + `quote`）；
-   - `uncertainty` 四分类如实填写，缺项/冲突/推断不留空。
-   任一项不通过且无法修复，`status` 降级为 `partial` 并在 `status_reason` 说明。
-
-2. **三端自动化校验**：依次运行全套校验脚本，确保全部返回退出码 `0`：
+1. **三端自动化校验**：依次运行全套校验脚本，确保全部返回退出码 `0`：
 
 ```bash
 python scripts/validate_result.py /app/output/result.json --case /input/case.json
@@ -143,9 +136,15 @@ python scripts/validate_notes.py --notes /app/output/slides.md --result /app/out
 python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/result.json --case /input/case.json
 ```
 
-3. **量化自评**：运行 `python scripts/compare_gain.py --result /app/output/result.json --pptx /app/output/deck.pptx --notes /app/output/slides.md`，确认六维评分无明显短板（主线/一页一主张/证据/备注/模板/渲染）。
+2. **轻量终审（内联三查，不新增复杂步骤）**：
+   - **数值守恒**：每个数字/单位可回溯到 `anchor.quote`，数值、精度、正负方向与原文一致；
+   - **限定词不升格**："可能"不得写成"证明"，原文强度与 PPT 表述一致；
+   - **证据闭环**：每页 `claim` 有页级证据锚点（`evidence` 的 `anchor` + `quote`），`uncertainty` 四分类如实填写。
+   任一项不通过且无法修复，`status` 降级为 `partial` 并在 `status_reason` 说明。
 
-4. 校验通过后，对照 `references/quality-checklist.md` 与 `references/scoring-rubric.md` 完成最终质量复核，确保 `/app/output/` 仅包含正式交付物。
+3. 校验通过后，对照 `references/quality-checklist.md` 完成最终质量复核，确保 `/app/output/` 仅包含正式交付物。
+
+> 可选（预算充足且前三步已通过时）：运行 `scripts/compare_gain.py` 做六维增益自评，作为创新证据附件；**非必须步骤，不影响交付**。完整的六类守恒检查细则见 `references/verification-protocol.md`，仅在发现疑点时查阅，不强制逐条执行。
 
 ---
 
@@ -169,7 +168,9 @@ python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/resul
 - `templates/slide-outline.md`：`slides.md` 页级大纲与三段式演讲备注模板。
 - `scripts/inspect_env.py`：运行环境依赖与工具可用性探针（零第三方依赖）。
 - `scripts/inspect_template.py`：模板 PPTX 母版、布局与占位符坐标测绘工具。
-- `scripts/build_pptx.py`：从 `result.json` 确定性构建原生可编辑 `deck.pptx`（布局匹配/字号下限/图片等比缩放/备注写入）。
+- `scripts/build_pptx.py`：从 `result.json` 确定性构建原生可编辑 `deck.pptx`（自适应字号/占位符过滤/双栏防重叠/原生表格/备注写入）。
+- `scripts/extract_figures.py`：论文 PDF 图注定位与高分辨率图表裁切流水线（产出 PNG + `figures_manifest.json`）。
+- `scripts/verify_render.py`：PPTX 几何碰撞 + LibreOffice 导出 PDF + 逐页像素级溢出/空白巡检闭环。
 - `scripts/validate_result.py`：`result.json` 深度结构与双轨证据闭环校验器。
 - `scripts/validate_notes.py`：`slides.md` 与 `result.json` 双向引用交叉核验器。
 - `scripts/validate_pptx.py`：`deck.pptx` 实体文件页数、标题匹配、占位符文本与防溢出校验器。

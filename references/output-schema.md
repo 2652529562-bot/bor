@@ -53,6 +53,7 @@
 | `claim` | 是 | `string` | 本页唯一核心主张（与 `title` 语义一致，可更完整） |
 | `key_points` | 是 | `array[string]` | 2–4 条支撑要点，短语化表达（封面/致谢页可为副标题信息） |
 | `figures_tables_refs` | 是 | `array[string]` | 本页引用的原论文图表/公式编号，如 `["Fig. 2", "Eq. (3)"]`，无则 `[]` |
+| `figure_files` | 否 | `array[object]` | 本页需嵌入的论文图表文件，形如 `[{"ref": "Fig. 2", "path": "/app/work/figures/fig2.png", "caption": "…"}]`；`ref` 必须 ∈ `figures_tables_refs`，无图则 `[]`。`build_pptx.py` 读取 `figure_files[0].path`（兼容旧字段 `image_path`），文件缺失则跳过并打印 `[WARN]` |
 | `evidence_refs` | 是 | `array[string]` | 支撑本页主张的证据 ID 列表，如 `["E003", "E004"]`，封面页可为 `["E001"]` |
 | `speaker_notes` | 是 | `string` | 演讲者口头备注（包含过渡语、深度解读与 Q&A 备选，不照念 `key_points`） |
 | `layout_ref` | 是 | `string` | 实际使用的模板 Layout 名称（如 `"Title and Content"` 或 `"Two Content"`） |
