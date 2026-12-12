@@ -102,6 +102,8 @@ description: >
 
 ### Step 6：模板适配与 `deck.pptx` 程序化生成
 
+0. **首选构建方式**：运行确定性构建脚本 `python scripts/build_pptx.py --result /app/output/result.json -o /app/output/deck.pptx [--template /input/template.pptx]`，脚本自动完成布局匹配、正文字号下限（16pt）、图片等比缩放与演讲备注写入；仅在脚本无法满足的特殊版式需求（如复杂表格、起始 deck 就地修改）时，才手工补充 python-pptx 代码。
+
 1. **母版与占位符严格绑定**：
    - 使用 `template_map.json` 中查得的真实 `layout_index` 与 `placeholder.idx` 填充标题、正文、图片与页脚；同步将 `speaker_notes` 写入 `slide.notes_slide.notes_text_frame`。
    - **禁止破坏模板视觉基因**：不覆盖母版背景、单位 Logo、页码占位符与主题配色；仅当模板无合适双栏布局时，基于通用内容布局按安全边距（左右 ≥ 0.6 in，上下 ≥ 0.55 in，参考 `references/pptx-layout-rules.md`）绘制双栏文本框与图片区。
@@ -167,6 +169,7 @@ python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/resul
 - `templates/slide-outline.md`：`slides.md` 页级大纲与三段式演讲备注模板。
 - `scripts/inspect_env.py`：运行环境依赖与工具可用性探针（零第三方依赖）。
 - `scripts/inspect_template.py`：模板 PPTX 母版、布局与占位符坐标测绘工具。
+- `scripts/build_pptx.py`：从 `result.json` 确定性构建原生可编辑 `deck.pptx`（布局匹配/字号下限/图片等比缩放/备注写入）。
 - `scripts/validate_result.py`：`result.json` 深度结构与双轨证据闭环校验器。
 - `scripts/validate_notes.py`：`slides.md` 与 `result.json` 双向引用交叉核验器。
 - `scripts/validate_pptx.py`：`deck.pptx` 实体文件页数、标题匹配、占位符文本与防溢出校验器。

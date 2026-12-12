@@ -51,7 +51,7 @@ submission/
 
 ## 4. 环境依赖与优雅降级
 
-- **Python 版本**：Python 3.9+（全部 5 个 `scripts/*.py` 工具均支持仅使用 Python 标准库运行，无第三方依赖报错风险）。
+- **Python 版本**：Python 3.9+（`scripts/*.py` 校验与探针工具支持仅使用 Python 标准库运行；`build_pptx.py` 需 `python-pptx`，插图等比缩放另需 `Pillow`）。
 - **推荐运行工具**：`python-pptx`（生成/编辑 PPTX）、`pymupdf` / `pdfplumber` / `pypdf`（解析 PDF 文本与高分裁切插图）、`Pillow`（图像宽高比计算）、`LibreOffice`（无头导出 PDF）。
 - **优雅降级**：若宿主环境缺少特定工具，严格按 `references/exception-handling.md` 降级并在 `status` / `uncertainty` / `change_record` 中如实披露，绝不伪造文件或日志。
 
@@ -64,19 +64,27 @@ python scripts/inspect_env.py -o /app/work/env_report.json
 # 2. 模板布局与占位符测绘
 python scripts/inspect_template.py /input/template.pptx -o /app/work/template_map.json
 
-# 3. 校验 result.json 结构与证据引用闭环
+# 3. 从 result.json 确定性构建原生可编辑 deck.pptx（含备注/字号/图片等比缩放）
+python scripts/build_pptx.py --result /app/output/result.json -o /app/output/deck.pptx --template /input/template.pptx
+
+# 4. 校验 result.json 结构与证据引用闭环
 python scripts/validate_result.py /app/output/result.json --case /input/case.json
 
-# 4. 校验 slides.md 与 result.json 页序及证据 ID 双向一致性
+# 5. 校验 slides.md 与 result.json 页序及证据 ID 双向一致性
 python scripts/validate_notes.py --notes /app/output/slides.md --result /app/output/result.json
 
-# 5. 校验生成的 deck.pptx 实体文件与 result.json 匹配度及溢出风险
+# 6. 校验生成的 deck.pptx 实体文件与 result.json 匹配度及溢出风险
 python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/result.json --case /input/case.json
 
-# 6. 六维量化自评（增益可验证性：对基础 Agent 与 Skill 产物分别打分求差）
+# 7. 六维量化自评（增益可验证性：对基础 Agent 与 Skill 产物分别打分求差）
 python scripts/compare_gain.py --result /app/output/result.json --pptx /app/output/deck.pptx --notes /app/output/slides.md
 ```
 
 ## 6. GitHub 仓库链接
 
 提交压缩包前，请务必在根目录 `GITHUB_URL.txt` 第一行填写公开可访问的 GitHub 仓库地址。
+
+## 7. v3.3 分模块优化说明
+
+- **校验与防漏检升级**：`validate_pptx.py` 对齐 `14pt` 正文字号下限预警，`validate_notes.py` 扩充模板示例占位符与 `[E00X]` 检测。
+- **生成闭环补齐**：新增 `scripts/build_pptx.py`，打通 `result.json` 到原生 `deck.pptx` 及演讲备注的构建路径。

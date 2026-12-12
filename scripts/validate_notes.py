@@ -21,7 +21,10 @@ from pathlib import Path
 
 ID_RE = re.compile(r"\[(E\d+)\]")
 SLIDE_HDR_RE = re.compile(r"^###\s+(S\d+)\b", re.MULTILINE)
-PLACEHOLDER_RE = re.compile(r"\{(?:research_question|background_gap|methods|conclusions|limitations|claim|role|layout_ref)\}")
+PLACEHOLDER_RE = re.compile(
+    r"\{(?:research_question|background_gap|methods|conclusions|limitations|"
+    r"key_evidence_summary|claim|role|layout_ref|页标题.*|要点[一二三四]?|Fig\.\s*1.*)\}|\[E00X\]"
+)
 
 
 def main() -> int:

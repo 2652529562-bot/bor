@@ -165,8 +165,15 @@ def main() -> int:
             errors.append(f"第 {idx} 页为空白页（无文本、图片或表格）")
         if s["char_count"] > 420:
             warnings.append(f"第 {idx} 页字符数高达 {s['char_count']}，存在文本密集/溢出风险")
-        if s["min_font_pt"] is not None and s["min_font_pt"] < 10.0:
-            warnings.append(f"第 {idx} 页检测到过小字号 ({s['min_font_pt']} pt)，可能影响可读性")
+        if s["min_font_pt"] is not None:
+            if s["min_font_pt"] < 11.0:
+                warnings.append(
+                    f"第 {idx} 页检测到过小字号 ({s['min_font_pt']} pt < 11pt 表格/图注底线)，存在可读性与溢出风险"
+                )
+            elif s["min_font_pt"] < 14.0:
+                warnings.append(
+                    f"第 {idx} 页存在低于 14pt 的字号 ({s['min_font_pt']} pt)，请核对是否为标题/页脚/图注或正文被压缩"
+                )
         if not s["has_notes"]:
             warnings.append(f"第 {idx} 页未检测到演讲备注 (notes_slide)")
 
