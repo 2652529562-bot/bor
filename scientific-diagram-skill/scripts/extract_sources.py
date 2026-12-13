@@ -137,6 +137,43 @@ def group_words_into_lines(words: list[dict], y_tol: float = 3.5) -> list[dict]:
     return out
 
 
+
+def extract_figure_topology(page, fx0: float, fy0: float, fx1: float, fy1: float, words: list[dict]) -> dict:
+    """提取 Figure bbox 内的文字坐标与矢量几何图元（辅助纯文本/弱视觉模型精确还原拓扑）。"""
+    fig_words = []
+    for w in words:
+        wx0, wy0, wx1, wy1 = float(w["x0"]), float(w["top"]), float(w["x1"]), float(w["bottom"])
+        cx, cy = (wx0 + wx1) / 2.0, (wy0 + wy1) / 2.0
+        if fx0 <= cx <= fx1 and fy0 <= cy <= fy1:
+            fig_words.append({
+                "text": w["text"],
+                "cx": round(cx, 1),
+                "cy": round(cy, 1),
+                "bbox_pt": [round(wx0, 1), round(wy0, 1), round(wx1, 1), round(wy1, 1)],
+            })
+    rects = []
+    for r in (getattr(page, "rects", None) or []):
+        rx0, ry0, rx1, ry1 = float(r.get("x0", 0)), float(r.get("top", 0)), float(r.get("x1", 0)), float(r.get("bottom", 0))
+        if rx1 >= fx0 and rx0 <= fx1 and ry1 >= fy0 and ry0 <= fy1:
+            rects.append([round(rx0, 1), round(ry0, 1), round(rx1, 1), round(ry1, 1)])
+    lines_v = []
+    for ln in (getattr(page, "lines", None) or []):
+        lx0, ly0, lx1, ly1 = float(ln.get("x0", 0)), float(ln.get("top", 0)), float(ln.get("x1", 0)), float(ln.get("bottom", 0))
+        if lx1 >= fx0 and lx0 <= fx1 and ly1 >= fy0 and ly0 <= fy1:
+            lines_v.append([round(lx0, 1), round(ly0, 1), round(lx1, 1), round(ly1, 1)])
+    curves_n = 0
+    for cv in (getattr(page, "curves", None) or []):
+        cx0, cy0, cx1, cy1 = float(cv.get("x0", 0)), float(cv.get("top", 0)), float(cv.get("x1", 0)), float(cv.get("bottom", 0))
+        if cx1 >= fx0 and cx0 <= fx1 and cy1 >= fy0 and cy0 <= fy1:
+            curves_n += 1
+    return {
+        "bbox_pt": [round(fx0, 1), round(fy0, 1), round(fx1, 1), round(fy1, 1)],
+        "labels": fig_words[:200],
+        "vector_counts": {"rects": len(rects), "lines": len(lines_v), "curves": curves_n},
+        "rects_pt": rects[:80],
+        "lines_pt": lines_v[:120],
+    }
+
 def infer_figure_bbox(page, cap_ln: dict, all_lines: list[dict]) -> tuple[float, float, float, float]:
     """利用 page.images + page.rects + page.curves + 上方正文段落边界精确推断 Figure 区域。"""
     pw, ph = float(page.width), float(page.height)
@@ -265,6 +302,9 @@ def parse_pdf(pdf_path: Path, out_dir: Path, dpi: int) -> dict:
                                     crop = crop.crop((max(0, bbox[0] - 12), max(0, bbox[1] - 12), min(crop.width, bbox[2] + 12), min(crop.height, bbox[3] + 12)))
                                 fpath = fig_dir / f"fig_{fig_num.lower()}_p{p_idx}.png"
                                 crop.save(fpath)
+                                topo = extract_figure_topology(page, fx0, fy0, fx1, fy1, words)
+                                topo_path = fig_dir / f"fig_{fig_num.lower()}_p{p_idx}_topology.json"
+                                topo_path.write_text(json.dumps(topo, ensure_ascii=False, indent=2), encoding="utf-8")
                                 figures.append(
                                     {
                                         "figure_id": f"fig_{fig_num.lower()}",
@@ -272,6 +312,7 @@ def parse_pdf(pdf_path: Path, out_dir: Path, dpi: int) -> dict:
                                         "caption": cap_ln["text"],
                                         "bbox_pt": [round(fx0, 1), round(fy0, 1), round(fx1, 1), round(fy1, 1)],
                                         "image_path": str(fpath),
+                                        "topology_json": str(topo_path),
                                     }
                                 )
                 except Exception as exc:

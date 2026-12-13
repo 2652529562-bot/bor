@@ -210,21 +210,106 @@ def _build_table(source_name, sheet_name, delimiter, headers, data_rows):
     return out
 
 
+_ERR_SUFFIX_RE = re.compile(r"^(.+?)[_\s\-]+(sd|sem|se|std|ci|err|error)$", re.IGNORECASE)
+_ERR_PREFIX_RE = re.compile(r"^(sd|sem|se|std|ci)\s*[\(\[](.+?)[\)\]]$", re.IGNORECASE)
+
+
+def _match_error_col(lbl: str, prev_label: str | None) -> tuple[str | None, str | None]:
+    """Return (base_label, error_kind) if lbl is an error-bar column."""
+    m = _ERR_SUFFIX_RE.match(lbl.strip())
+    if m:
+        return m.group(1).strip(), m.group(2).upper()
+    m2 = _ERR_PREFIX_RE.match(lbl.strip())
+    if m2:
+        return m2.group(2).strip(), m2.group(1).upper()
+    low = lbl.strip().lower()
+    if low in ("sd", "sem", "se", "std", "ci", "err", "error") and prev_label:
+        return prev_label, low.upper()
+    return None, None
+
+
 def build_chart_skeleton(source_name, sheet_name, headers, labels, data_rows,
                          column_types, units):
-    """第一列作 x_axis.categories，其余 numeric 列作 series（带来源锚点）。"""
+    """智能构建 chart_skeleton：支持配对误差列(SD/SEM/CI)绑定与长表(Tidy)自动识别透视。"""
     def anchor(col_idx, row_idx):
         base = source_name if not sheet_name else f"{source_name}#{sheet_name}"
         return f"{base}.col{col_idx}", f"{base}.r{row_idx}"
 
+    # 1. 检测 Tidy / Long-format 表：至少 3 列，前两列含重复分类字符串，第 3+ 列为数值
+    if len(headers) >= 3 and len(data_rows) >= 3:
+        c0_vals = [str(r[0]).strip() if len(r) > 0 else "" for r in data_rows]
+        c1_vals = [str(r[1]).strip() if len(r) > 1 else "" for r in data_rows]
+        if (
+            column_types.get(headers[0]) == "string"
+            and column_types.get(headers[1]) == "string"
+            and column_types.get(headers[2]) == "numeric"
+            and len(set(c0_vals)) < len(c0_vals)
+            and len(set(c1_vals)) < len(c1_vals)
+            and len(set(c1_vals)) <= 12
+        ):
+            import math
+            cats = list(dict.fromkeys(c0_vals))
+            grps = list(dict.fromkeys(c1_vals))
+            buckets: dict[tuple[str, str], list[tuple[float, str]]] = {}
+            for ri, r in enumerate(data_rows, 1):
+                k0 = str(r[0]).strip()
+                k1 = str(r[1]).strip()
+                val = parse_number(r[2] if len(r) > 2 else "")
+                _, rref = anchor(3, ri)
+                if val is not None:
+                    buckets.setdefault((k0, k1), []).append((val, rref))
+            series = []
+            col_ref, _ = anchor(3, 1)
+            unit = units.get(headers[2])
+            for gi, g in enumerate(grps, 1):
+                means, sds, raw_grps, rrefs = [], [], [], []
+                for cat in cats:
+                    pts = buckets.get((cat, g), [])
+                    vals = [p[0] for p in pts]
+                    rrefs.extend(p[1] for p in pts)
+                    raw_grps.append(vals)
+                    if vals:
+                        mu = sum(vals) / len(vals)
+                        sd = math.sqrt(sum((x - mu) ** 2 for x in vals) / max(1, len(vals) - 1)) if len(vals) > 1 else 0.0
+                        means.append(round(mu, 6))
+                        sds.append(round(sd, 6))
+                    else:
+                        means.append(None)
+                        sds.append(0.0)
+                item = {
+                    "series_id": f"S{gi}",
+                    "label": g,
+                    "values": means,
+                    "errors": sds,
+                    "error_type": "SD",
+                    "raw_groups": raw_grps,
+                    "source_ref": col_ref,
+                    "row_refs": rrefs,
+                }
+                if unit:
+                    item["unit"] = unit
+                series.append(item)
+            x_label = labels[0] if labels else headers[0]
+            y_label = labels[2] if len(labels) > 2 else headers[2]
+            return {
+                "chart_type": "bar",
+                "table_layout": "tidy_pivoted",
+                "x_axis": {"label": x_label, "categories": cats},
+                "y_axis": {"label": y_label, "unit": unit or ""},
+                "series": series,
+            }
+
+    # 2. 宽表模式：第一列作 x_axis.categories，自动识别并绑定配对 *_SD / *_SEM / *_CI 误差列
     categories = []
     for r in data_rows:
         categories.append(str(r[0]).strip() if r and str(r[0]).strip() != "" else "")
 
     series = []
+    by_norm_label: dict[str, dict] = {}
     for ci in range(1, len(headers)):
         if column_types.get(headers[ci]) != "numeric":
             continue
+        lbl = labels[ci] if ci < len(labels) else headers[ci]
         values = []
         refs = []
         for ri, r in enumerate(data_rows, 1):
@@ -233,10 +318,20 @@ def build_chart_skeleton(source_name, sheet_name, headers, labels, data_rows,
             _, row_ref = anchor(ci + 1, ri)
             refs.append(row_ref)
         col_ref, _ = anchor(ci + 1, 1)
+
+        prev_lbl = series[-1]["label"] if series else None
+        base_lbl, err_kind = _match_error_col(lbl, prev_lbl)
+        if base_lbl is not None and series:
+            target = by_norm_label.get(base_lbl.lower()) or series[-1]
+            target["errors"] = values
+            target["error_type"] = err_kind
+            target["error_source_ref"] = col_ref
+            continue
+
         unit = units.get(headers[ci])
         item = {
-            "series_id": f"S{ci}",
-            "label": labels[ci] if ci < len(labels) else headers[ci],
+            "series_id": f"S{len(series) + 1}",
+            "label": lbl,
             "values": values,
             "source_ref": col_ref,
             "row_refs": refs,
@@ -244,6 +339,7 @@ def build_chart_skeleton(source_name, sheet_name, headers, labels, data_rows,
         if unit:
             item["unit"] = unit
         series.append(item)
+        by_norm_label[lbl.lower()] = item
 
     x_label = labels[0] if labels else (headers[0] if headers else "")
     return {

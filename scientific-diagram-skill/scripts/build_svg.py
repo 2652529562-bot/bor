@@ -20,6 +20,12 @@ import json
 import re
 from pathlib import Path
 
+try:
+    from shapely.geometry import LineString as _ShapelyLine, box as _shapely_box  # type: ignore
+    HAS_SHAPELY = True
+except ImportError:
+    HAS_SHAPELY = False
+
 MIN_NODE_W = 144
 NODE_H = 48
 INTRA_GAP_X = 64
@@ -323,10 +329,19 @@ def render_node_shape(etype: str, x: float, y: float, nw: int, nh: int, fill_c: 
             f'<line x1="{int(x + 8)}" y1="{int(y)}" x2="{int(x + 8)}" y2="{int(y + nh)}" stroke="{esc(stroke_c)}" stroke-width="1.4"/>'
             f'<line x1="{int(x + nw - 8)}" y1="{int(y)}" x2="{int(x + nw - 8)}" y2="{int(y + nh)}" stroke="{esc(stroke_c)}" stroke-width="1.4"/>'
         )
-    if etype == "gene":
+    if etype in ("gene", "promoter"):
         d = 10
         pts = f"{int(x+d)},{int(y)} {int(x+nw)},{int(y)} {int(x+nw-d)},{int(y+nh)} {int(x)},{int(y+nh)}"
-        return f'<polygon points="{pts}" fill="{esc(fill_c)}" stroke="{esc(stroke_c)}" stroke-width="1.8"/>'
+        # Classic transcription start site (TSS) bent promoter arrow above gene box
+        tss_x = int(x + 16)
+        tss_y0 = int(y)
+        tss_y1 = int(y - 12)
+        tss_x1 = int(x + 34)
+        tss = (
+            f'<path d="M{tss_x},{tss_y0} L{tss_x},{tss_y1} L{tss_x1},{tss_y1}" '
+            f'fill="none" stroke="{esc(stroke_c)}" stroke-width="1.6" marker-end="url(#arrow)"/>'
+        )
+        return f'<polygon points="{pts}" fill="{esc(fill_c)}" stroke="{esc(stroke_c)}" stroke-width="1.8"/>{tss}'
     if etype in ("step", "condition"):
         d = 12
         pts = f"{int(x+d)},{int(y)} {int(x+nw-d)},{int(y)} {int(x+nw)},{int(y+nh/2)} {int(x+nw-d)},{int(y+nh)} {int(x+d)},{int(y+nh)} {int(x)},{int(y+nh/2)}"
@@ -357,60 +372,164 @@ def build_svg(data: dict) -> str:
     direction_flow = (layout_meta.get("direction_flow") or "left_to_right").strip()
 
     ent_by_id = {e.get("entity_id"): e for e in entities if e.get("entity_id")}
+
+    # 构建嵌套 containment 树：parent_id -> [child_id, ...]
+    containment_children: dict[str, list[str]] = {}
+    child_to_parent: dict[str, str] = {}
     for r in relationships:
         if r.get("rel_type") == "containment":
-            parent_e = ent_by_id.get(r.get("from"))
-            child_e = ent_by_id.get(r.get("to"))
-            if parent_e and child_e and not (child_e.get("group") or "").strip():
-                child_e["group"] = parent_e.get("label") or parent_e.get("entity_id")
+            pid, cid = r.get("from"), r.get("to")
+            if pid in ent_by_id and cid in ent_by_id and pid != cid:
+                containment_children.setdefault(pid, [])
+                if cid not in containment_children[pid]:
+                    containment_children[pid].append(cid)
+                child_to_parent[cid] = pid
 
-    groups = group_entities(entities)
+    # 将父容器的 group 继承给未显式分组的子节点，保证子节点留在同一亚细胞分区内实现真嵌套
+    def root_group(eid: str, seen: set[str] | None = None) -> str:
+        seen = seen or set()
+        if eid in seen:
+            return ""
+        seen.add(eid)
+        g = (ent_by_id[eid].get("group") or "").strip()
+        if g:
+            return g
+        if eid in child_to_parent:
+            return root_group(child_to_parent[eid], seen)
+        return ""
+
+    for eid, e in ent_by_id.items():
+        if not (e.get("group") or "").strip():
+            rg = root_group(eid)
+            if rg:
+                e["group"] = rg
+            elif eid in child_to_parent:
+                pe = ent_by_id[child_to_parent[eid]]
+                e["group"] = pe.get("label") or pe.get("entity_id")
+
+    # 仅对叶子实体（非父容器）做节点网格布局，父容器随后包裹其全部子孙节点
+    container_ids = set(containment_children.keys())
+    layout_entities = [e for e in entities if e.get("entity_id") not in container_ids]
+    # 按父容器聚类排序，使同容器子节点在列内相邻
+    layout_entities.sort(key=lambda e: (child_to_parent.get(e["entity_id"], ""), e["entity_id"]))
+
+    # 将指向/源自父容器的关系映射到其叶子子节点，使容器及其子节点在拓扑分层中处于正确上下游位置
+    layout_rels = []
+    for r in relationships:
+        if r.get("rel_type") == "containment":
+            layout_rels.append(r)
+            continue
+        fu, tv = r.get("from"), r.get("to")
+        f_list = containment_children.get(fu, [fu]) if fu in container_ids else [fu]
+        t_list = containment_children.get(tv, [tv]) if tv in container_ids else [tv]
+        for ff in f_list:
+            for tt in t_list:
+                layout_rels.append(dict(r, **{"from": ff, "to": tt}))
+
+    groups = group_entities(layout_entities)
     hierarchy = layout_meta.get("hierarchy") or None
     top_margin = 92 if title else 66
     positions, node_sizes, node_col_idx, group_boxes, group_order, width, height = layout_graph(
-        groups, relationships, hierarchy, direction_flow, top_margin
+        groups, layout_rels, hierarchy, direction_flow, top_margin
     )
 
+    # 递归计算嵌套父容器的包围盒（支持 2+ 层嵌套）
+    container_boxes: dict[str, tuple[float, float, float, float]] = {}
+
+    def compute_container_box(pid: str, depth: int = 0) -> tuple[float, float, float, float] | None:
+        if pid in container_boxes:
+            return container_boxes[pid]
+        if depth > 8:
+            return None
+        c_boxes = []
+        for cid in containment_children.get(pid, []):
+            if cid in container_ids:
+                sub = compute_container_box(cid, depth + 1)
+                if sub:
+                    c_boxes.append(sub)
+            elif cid in positions:
+                cx, cy = positions[cid]
+                cw, ch = node_sizes[cid]
+                c_boxes.append((cx - cw / 2.0, cy - ch / 2.0, cw, ch))
+        if not c_boxes:
+            return None
+        pad_x, pad_top, pad_bot = 14.0, 26.0, 14.0
+        min_x = min(b[0] for b in c_boxes) - pad_x
+        min_y = min(b[1] for b in c_boxes) - pad_top
+        max_x = max(b[0] + b[2] for b in c_boxes) + pad_x
+        max_y = max(b[1] + b[3] for b in c_boxes) + pad_bot
+        box = (min_x, min_y, max_x - min_x, max_y - min_y)
+        container_boxes[pid] = box
+        positions[pid] = (min_x + box[2] / 2.0, min_y + box[3] / 2.0)
+        node_sizes[pid] = (int(box[2]), int(box[3]))
+        return box
+
+    for pid in sorted(container_ids):
+        compute_container_box(pid)
+
+    # 扩大外层亚细胞 group_box 以完整包住内部嵌套容器
+    for g, (gx, gy, gw, gh) in list(group_boxes.items()):
+        g_members = [e["entity_id"] for e in entities if (e.get("group") or "default").strip() == g]
+        for mid in g_members:
+            if mid in container_boxes:
+                bx, by, bw, bh = container_boxes[mid]
+                nx0 = min(gx, bx - 10.0)
+                ny0 = min(gy, by - 14.0)
+                nx1 = max(gx + gw, bx + bw + 10.0)
+                ny1 = max(gy + gh, by + bh + 10.0)
+                gx, gy, gw, gh = nx0, ny0, nx1 - nx0, ny1 - ny0
+        group_boxes[g] = (gx, gy, gw, gh)
+        width = max(width, gx + gw + MARGIN)
+        height = max(height, gy + gh + MARGIN)
+
     if legend:
-        height += 46
         width = max(width, 460)
 
     legend_cmap = build_legend_color_map(legend)
 
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{int(width)}" height="{int(height)}" '
-        f'viewBox="0 0 {int(width)} {int(height)}" font-family="Arial, Helvetica, sans-serif" font-size="14">',
-        "<defs>",
-        '<marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" '
-        'orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1e293b"/></marker>',
-        '<marker id="arrow-start" markerWidth="10" markerHeight="10" refX="0" refY="3" '
-        'orient="auto" markerUnits="strokeWidth"><path d="M8,0 L0,3 L8,6 z" fill="#1e293b"/></marker>',
-        '<marker id="open" markerWidth="10" markerHeight="10" refX="8" refY="3" '
-        'orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#fff" stroke="#1e293b" stroke-width="0.9"/></marker>',
-        '<marker id="bar" markerWidth="12" markerHeight="12" refX="7" refY="6" '
-        'orient="auto" markerUnits="strokeWidth"><path d="M7,1 L7,11" stroke="#b91c1c" stroke-width="2.4" fill="none"/></marker>',
-        "</defs>",
-        # Opaque white canvas: avoids transparent/black backgrounds in downstream renderers.
-        f'<rect id="canvas-background" x="0" y="0" width="{int(width)}" height="{int(height)}" fill="#ffffff"/>',
-    ]
+    # 先构建分组、嵌套容器、节点、边，记录最大 y 坐标后再回填最终画布高度与图例位置
+    body_parts: list[str] = []
 
     if title:
-        parts.append(
+        body_parts.append(
             f'<text x="{int(width / 2)}" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">{esc(title)}</text>'
         )
 
-    parts.append('<g id="groups">')
+    body_parts.append('<g id="groups">')
     for g in group_order:
         if g == "default":
             continue
         x, y, w, h = group_boxes[g]
         g_fill, g_stroke = group_box_style(g)
-        parts.append(f'<rect x="{int(x)}" y="{int(y)}" width="{int(w)}" height="{int(h)}" rx="10" fill="{g_fill}" fill-opacity="0.55" stroke="{g_stroke}" stroke-width="1.3" stroke-dasharray="5,3"/>')
-        parts.append(f'<text x="{int(x + 12)}" y="{int(y - 8)}" font-size="12" font-weight="bold" fill="#475569" stroke="none">{esc(g)}</text>')
-    parts.append("</g>")
+        glow = g.lower()
+        if "membrane" in glow or "膜" in g or "lipid" in glow:
+            # Phospholipid bilayer compartment: soft bilayer band + polar head beads along top & bottom edges
+            body_parts.append(f'<rect x="{int(x)}" y="{int(y)}" width="{int(w)}" height="{int(h)}" rx="10" fill="{g_fill}" fill-opacity="0.45" stroke="{g_stroke}" stroke-width="1.6"/>')
+            body_parts.append(f'<rect x="{int(x + 2)}" y="{int(y + 2)}" width="{int(max(4, w - 4))}" height="{int(max(4, h - 4))}" rx="8" fill="none" stroke="{g_stroke}" stroke-width="0.9" stroke-opacity="0.7"/>')
+            step_bx = 12
+            for bx in range(int(x + 10), int(x + w - 8), step_bx):
+                body_parts.append(f'<circle cx="{bx}" cy="{int(y)}" r="2.8" fill="#86efac" stroke="#16a34a" stroke-width="0.8"/>')
+                body_parts.append(f'<circle cx="{bx}" cy="{int(y + h)}" r="2.8" fill="#86efac" stroke="#16a34a" stroke-width="0.8"/>')
+        elif "nucleus" in glow or "核" in g:
+            # Double-membrane nuclear envelope
+            body_parts.append(f'<rect x="{int(x)}" y="{int(y)}" width="{int(w)}" height="{int(h)}" rx="14" fill="{g_fill}" fill-opacity="0.55" stroke="{g_stroke}" stroke-width="1.8" stroke-dasharray="10,4"/>')
+            body_parts.append(f'<rect x="{int(x + 4)}" y="{int(y + 4)}" width="{int(max(4, w - 8))}" height="{int(max(4, h - 8))}" rx="11" fill="none" stroke="{g_stroke}" stroke-width="1.1" stroke-dasharray="10,4"/>')
+        else:
+            body_parts.append(f'<rect x="{int(x)}" y="{int(y)}" width="{int(w)}" height="{int(h)}" rx="10" fill="{g_fill}" fill-opacity="0.55" stroke="{g_stroke}" stroke-width="1.3" stroke-dasharray="5,3"/>')
+        body_parts.append(f'<text x="{int(x + 12)}" y="{int(y - 8)}" font-size="12" font-weight="bold" fill="#475569" stroke="none">{esc(g)}</text>')
+    # 渲染嵌套 containment 子容器
+    for pid, (bx, by, bw, bh) in container_boxes.items():
+        pe = ent_by_id[pid]
+        fill_c, stroke_c = resolve_node_style(pe, legend_cmap)
+        plabel = str(pe.get("label") or pid)
+        body_parts.append(f'<g id="node-{esc(pid)}">')
+        body_parts.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="8" fill="{fill_c}" fill-opacity="0.35" stroke="{stroke_c}" stroke-width="1.5" stroke-dasharray="4,2"/>')
+        body_parts.append(f'<text id="label-{esc(pid)}" x="{bx + 10:.1f}" y="{by + 16:.1f}" font-size="11.5" font-weight="bold" fill="#1e293b" stroke="none">{esc(plabel)}</text>')
+        body_parts.append("</g>")
+    body_parts.append("</g>")
 
-    parts.append('<g id="nodes">')
-    for e in entities:
+    body_parts.append('<g id="nodes">')
+    for e in layout_entities:
         eid = e.get("entity_id")
         pos = positions.get(eid)
         if pos is None:
@@ -422,42 +541,74 @@ def build_svg(data: dict) -> str:
         etype = str(e.get("type") or "").strip().lower()
         fill_c, stroke_c = resolve_node_style(e, legend_cmap)
         lines = wrap_label(label, max_equiv=max(10.0, (nw - 24) / 11.5))
-        parts.append(f'<g id="node-{esc(eid)}">')
-        parts.append(render_node_shape(etype, x, y, nw, nh, fill_c, stroke_c, str(e.get("role") or "")))
+        body_parts.append(f'<g id="node-{esc(eid)}">')
+        body_parts.append(render_node_shape(etype, x, y, nw, nh, fill_c, stroke_c, str(e.get("role") or "")))
         if len(lines) == 1:
-            parts.append(f'<text id="label-{esc(eid)}" x="{int(cx)}" y="{int(cy + 5)}" text-anchor="middle" font-size="13" font-weight="500" fill="#0f172a">{esc(lines[0])}</text>')
+            body_parts.append(f'<text id="label-{esc(eid)}" x="{int(cx)}" y="{int(cy + 5)}" text-anchor="middle" font-size="13" font-weight="500" fill="#0f172a">{esc(lines[0])}</text>')
         else:
-            parts.append(
+            body_parts.append(
                 f'<text id="label-{esc(eid)}" x="{int(cx)}" y="{int(cy - 2)}" text-anchor="middle" font-size="12" font-weight="500" fill="#0f172a">'
                 f'<tspan x="{int(cx)}" dy="0">{esc(lines[0])}</tspan>'
                 f'<tspan x="{int(cx)}" dy="14">{esc(lines[1])}</tspan></text>'
             )
-        # 生物修饰徽章（如 P 磷酸化 / Ub 泛素化 / Ac / Me）
         badge = str(e.get("badge") or e.get("ptm") or "").strip()
         if badge:
             bx, by = int(x + nw - 4), int(y + 2)
-            parts.append(f'<circle cx="{bx}" cy="{by}" r="10" fill="#facc15" stroke="#854d0e" stroke-width="1.3"/>')
-            parts.append(f'<text id="badge-{esc(eid)}" x="{bx}" y="{by + 4}" text-anchor="middle" font-size="10" font-weight="bold" fill="#422006">{esc(badge)}</text>')
-        parts.append("</g>")
-    parts.append("</g>")
+            body_parts.append(f'<circle cx="{bx}" cy="{by}" r="10" fill="#facc15" stroke="#854d0e" stroke-width="1.3"/>')
+            body_parts.append(f'<text id="badge-{esc(eid)}" x="{bx}" y="{by + 4}" text-anchor="middle" font-size="10" font-weight="bold" fill="#422006">{esc(badge)}</text>')
+        body_parts.append("</g>")
+    body_parts.append("</g>")
+
+    # 构建障碍物包围盒（排除父容器自身避免误判内部连线）
+    leaf_ids = {e["entity_id"] for e in layout_entities}
+    obs_boxes_shapely = {}
+    if HAS_SHAPELY:
+        for oid in leaf_ids:
+            if oid in positions:
+                opos = positions[oid]
+                ow, oh = node_sizes[oid]
+                obs_boxes_shapely[oid] = _shapely_box(
+                    opos[0] - ow / 2.0 - 14, opos[1] - oh / 2.0 - 14,
+                    opos[0] + ow / 2.0 + 14, opos[1] + oh / 2.0 + 14,
+                )
 
     def quad_hits_any_node(sx: float, sy: float, cx_m: float, cy_m: float, tx: float, ty: float, fid: str, tid: str) -> bool:
+        pts = []
         for k in range(1, 32):
             t_v = k / 32.0
             mt = 1.0 - t_v
-            px = mt * mt * sx + 2 * mt * t_v * cx_m + t_v * t_v * tx
-            py = mt * mt * sy + 2 * mt * t_v * cy_m + t_v * t_v * ty
-            for oid, opos in positions.items():
-                if oid in (fid, tid):
+            pts.append((
+                mt * mt * sx + 2 * mt * t_v * cx_m + t_v * t_v * tx,
+                mt * mt * sy + 2 * mt * t_v * cy_m + t_v * t_v * ty,
+            ))
+        if HAS_SHAPELY:
+            line = _ShapelyLine(pts)
+            for oid, box in obs_boxes_shapely.items():
+                if oid not in (fid, tid) and line.intersects(box):
+                    return True
+            return False
+        for px, py in pts:
+            for oid in leaf_ids:
+                if oid in (fid, tid) or oid not in positions:
                     continue
+                opos = positions[oid]
                 ow, oh = node_sizes[oid]
                 if (opos[0] - ow / 2.0 - 14) <= px <= (opos[0] + ow / 2.0 + 14) and (opos[1] - oh / 2.0 - 14) <= py <= (opos[1] + oh / 2.0 + 14):
                     return True
         return False
 
-    parts.append('<g id="edges" stroke-width="1.7" fill="none">')
+    # 统计同一节点对间的多重边/双向反馈边，做对称通道分离
+    pair_totals: dict[frozenset[str], int] = {}
+    for r in relationships:
+        if r.get("rel_type") != "containment" and r.get("from") and r.get("to"):
+            k = frozenset((r["from"], r["to"]))
+            pair_totals[k] = pair_totals.get(k, 0) + 1
+    pair_seen: dict[frozenset[str], int] = {}
+
+    body_parts.append('<g id="edges" stroke-width="1.7" fill="none">')
     bypass_lane = 0
     cross_lane = 0
+    max_drawn_y = height - MARGIN
     placed_label_boxes: list[tuple[float, float, float, float]] = []
 
     for r in relationships:
@@ -472,7 +623,6 @@ def build_svg(data: dict) -> str:
             continue
         direction = r.get("direction") or ""
         style = ARROW_STYLE.get(rel_type, "arrow")
-        # Never let a contradictory or unspecified direction become a visually asserted arrow.
         if rel_type == "activation" and direction != "A->B":
             style = "none"
         elif rel_type == "inhibition" and direction != "A-|B":
@@ -484,18 +634,22 @@ def build_svg(data: dict) -> str:
         stroke_col = "#b91c1c" if style == "bar" else "#1e293b"
         marker_end = "" if style == "none" else f' marker-end="url(#{style})"'
         marker_start = ' marker-start="url(#arrow-start)"' if direction == "A<->B" and style != "none" else ""
-        # Non-directional relations remain visually distinct without implying activation.
         dash = ' stroke-dasharray="3,3"' if rel_type == "binding" else (
             ' stroke-dasharray="1.5,4"' if rel_type == "parallel" else ""
         )
         rid_attr = f' id="edge-{esc(r.get("rel_id") or "")}"' if r.get("rel_id") else ""
 
+        pk = frozenset((fid, tid))
+        p_idx = pair_seen.get(pk, 0)
+        pair_seen[pk] = p_idx + 1
+        is_multi_pair = pair_totals.get(pk, 1) > 1
+
         same_col = abs(f[0] - t[0]) < 10.0
         far_vert = abs(f[1] - t[1]) > (NODE_H + GAP_Y + 8)
         col_span = abs(node_col_idx.get(fid, 0) - node_col_idx.get(tid, 0))
         hits_other = any(
-            oid not in (fid, tid) and segment_hits_rect(f, t, opos[0], opos[1], node_sizes[oid][0], node_sizes[oid][1])
-            for oid, opos in positions.items()
+            oid in leaf_ids and oid not in (fid, tid) and segment_hits_rect(f, t, positions[oid][0], positions[oid][1], node_sizes[oid][0], node_sizes[oid][1])
+            for oid in leaf_ids if oid in positions
         )
         is_backward = f[0] > t[0] + 10.0
 
@@ -504,22 +658,22 @@ def build_svg(data: dict) -> str:
             tx, ty = t[0] + tw / 2.0 + 4.0, t[1]
             ctrl_x = max(sx, tx) + 38.0 + bypass_lane * 22.0
             bypass_lane += 1
-            parts.append(
+            body_parts.append(
                 f'<path{rid_attr} d="M {sx:.1f},{sy:.1f} C {ctrl_x:.1f},{sy:.1f} {ctrl_x:.1f},{ty:.1f} {tx:.1f},{ty:.1f}" '
                 f'stroke="{stroke_col}"{dash}{marker_start}{marker_end}/>'
             )
             mx, my = ctrl_x - 6.0, (sy + ty) / 2.0
-        elif (col_span >= 2 or hits_other or is_backward) and direction_flow != "top_to_bottom":
+            max_drawn_y = max(max_drawn_y, sy, ty)
+        elif (col_span >= 2 or hits_other or is_backward or (is_multi_pair and p_idx > 0)) and direction_flow != "top_to_bottom":
             cx_mid = (f[0] + t[0]) / 2.0
             candidates = []
             for delta in (58.0, 105.0, 155.0):
-                # 优先尝试下方绕行（适合反馈环）或上方绕行
-                if is_backward or f[1] > t[1] + 20.0:
-                    candidates.append(("bottom", max(f[1] + fh / 2.0, t[1] + th / 2.0) + delta + cross_lane * 16.0))
-                    candidates.append(("top", max(46.0, min(f[1] - fh / 2.0, t[1] - th / 2.0) - delta - cross_lane * 16.0)))
+                if is_backward or f[1] > t[1] + 20.0 or (is_multi_pair and p_idx % 2 == 1):
+                    candidates.append(("bottom", max(f[1] + fh / 2.0, t[1] + th / 2.0) + delta + cross_lane * 14.0))
+                    candidates.append(("top", max(46.0, min(f[1] - fh / 2.0, t[1] - th / 2.0) - delta - cross_lane * 14.0)))
                 else:
-                    candidates.append(("top", max(46.0, min(f[1] - fh / 2.0, t[1] - th / 2.0) - delta - cross_lane * 16.0)))
-                    candidates.append(("bottom", max(f[1] + fh / 2.0, t[1] + th / 2.0) + delta + cross_lane * 16.0))
+                    candidates.append(("top", max(46.0, min(f[1] - fh / 2.0, t[1] - th / 2.0) - delta - cross_lane * 14.0)))
+                    candidates.append(("bottom", max(f[1] + fh / 2.0, t[1] + th / 2.0) + delta + cross_lane * 14.0))
             chosen = None
             for side, arc_y in candidates:
                 if side == "top":
@@ -534,23 +688,25 @@ def build_svg(data: dict) -> str:
             if chosen is None:
                 sx_c, sy_c = f[0], f[1] - fh / 2.0 - 2.0
                 tx_c, ty_c = t[0], t[1] - th / 2.0 - 4.0
-                arc_y = max(46.0, min(sy_c, ty_c) - 65.0 - cross_lane * 18.0)
+                arc_y = max(46.0, min(sy_c, ty_c) - 65.0 - cross_lane * 16.0)
             else:
                 sx_c, sy_c, arc_y, tx_c, ty_c = chosen
             cross_lane += 1
-            parts.append(
+            body_parts.append(
                 f'<path{rid_attr} d="M {sx_c:.1f},{sy_c:.1f} Q {cx_mid:.1f},{arc_y:.1f} {tx_c:.1f},{ty_c:.1f}" '
                 f'stroke="{stroke_col}"{dash}{marker_start}{marker_end}/>'
             )
             mx, my = cx_mid, (0.25 * sy_c + 0.5 * arc_y + 0.25 * ty_c)
+            max_drawn_y = max(max_drawn_y, sy_c, ty_c, my + 12.0)
         else:
             sx, sy = clip_to_rect_edge(f[0], f[1], fw, fh, t[0], t[1], pad=2.0)
             tx, ty = clip_to_rect_edge(t[0], t[1], tw, th, f[0], f[1], pad=4.0)
-            parts.append(
+            body_parts.append(
                 f'<line{rid_attr} x1="{sx:.1f}" y1="{sy:.1f}" x2="{tx:.1f}" y2="{ty:.1f}" '
                 f'stroke="{stroke_col}"{dash}{marker_start}{marker_end}/>'
             )
             mx, my = (sx + tx) / 2.0, (sy + ty) / 2.0
+            max_drawn_y = max(max_drawn_y, sy, ty)
 
         lbl = r.get("label")
         if lbl:
@@ -562,17 +718,20 @@ def build_svg(data: dict) -> str:
                     my = cand_my
                     placed_label_boxes.append((bx0, by0, bx1, by1))
                     break
-            parts.append(
+            lbl_id_attr = f' id="label-edge-{esc(r.get("rel_id") or "")}"' if r.get("rel_id") else ""
+            body_parts.append(
                 f'<rect x="{mx - lw / 2:.1f}" y="{my - 14:.1f}" width="{lw}" height="16" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>'
             )
-            parts.append(
-                f'<text id="label-edge-{esc(r.get("rel_id") or "")}" x="{mx:.1f}" y="{my - 2:.1f}" font-size="11" fill="#334155" stroke="none" text-anchor="middle">{esc(lbl)}</text>'
+            body_parts.append(
+                f'<text{lbl_id_attr} x="{mx:.1f}" y="{my - 2:.1f}" font-size="11" fill="#334155" stroke="none" text-anchor="middle">{esc(lbl)}</text>'
             )
-    parts.append("</g>")
+            max_drawn_y = max(max_drawn_y, my + 8.0)
+    body_parts.append("</g>")
 
     if legend:
-        lg_y = int(height - 42)
-        parts.append(f'<g id="legend" transform="translate({MARGIN},{lg_y})">')
+        lg_y = max(int(height), int(max_drawn_y + 18))
+        final_height = lg_y + 46
+        body_parts.append(f'<g id="legend" transform="translate({MARGIN},{lg_y})">')
         cur_lx = 12
         items_svg = []
         for lg in legend:
@@ -581,15 +740,36 @@ def build_svg(data: dict) -> str:
             lbl_txt = str(lg.get("label") or lg.get("data_key") or "")
             if shape == "square":
                 items_svg.append(f'<rect x="{cur_lx}" y="10" width="11" height="11" fill="{esc(color)}"/>')
+            elif shape == "arrow":
+                items_svg.append(f'<line x1="{cur_lx}" y1="15" x2="{cur_lx + 12}" y2="15" stroke="{esc(color)}" stroke-width="2"/>')
+            elif shape == "blunt":
+                items_svg.append(f'<line x1="{cur_lx}" y1="15" x2="{cur_lx + 10}" y2="15" stroke="{esc(color)}" stroke-width="2"/><line x1="{cur_lx + 10}" y1="10" x2="{cur_lx + 10}" y2="20" stroke="{esc(color)}" stroke-width="2.2"/>')
             else:
                 items_svg.append(f'<circle cx="{cur_lx + 5}" cy="15" r="5" fill="{esc(color)}"/>')
             items_svg.append(f'<text x="{cur_lx + 18}" y="19" font-size="12" fill="#0f172a">{esc(lbl_txt)}</text>')
             cur_lx += 24 + int(equiv_len(lbl_txt) * 12) + 20
         lg_w = max(200, min(int(width) - 2 * MARGIN, cur_lx))
-        parts.append(f'<rect x="0" y="0" width="{lg_w}" height="30" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>')
-        parts.extend(items_svg)
-        parts.append("</g>")
+        body_parts.append(f'<rect x="0" y="0" width="{lg_w}" height="30" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>')
+        body_parts.extend(items_svg)
+        body_parts.append("</g>")
+    else:
+        final_height = max(int(height), int(max_drawn_y + 24))
 
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{int(width)}" height="{int(final_height)}" '
+        f'viewBox="0 0 {int(width)} {int(final_height)}" font-family="Arial, Helvetica, sans-serif" font-size="14">',
+        "<defs>",
+        '<marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" '
+        'orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1e293b"/></marker>',
+        '<marker id="arrow-start" markerWidth="10" markerHeight="10" refX="0" refY="3" '
+        'orient="auto" markerUnits="strokeWidth"><path d="M8,0 L0,3 L8,6 z" fill="#1e293b"/></marker>',
+        '<marker id="open" markerWidth="10" markerHeight="10" refX="8" refY="3" '
+        'orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#fff" stroke="#1e293b" stroke-width="0.9"/></marker>',
+        '<marker id="bar" markerWidth="12" markerHeight="12" refX="7" refY="6" '
+        'orient="auto" markerUnits="strokeWidth"><path d="M7,1 L7,11" stroke="#b91c1c" stroke-width="2.4" fill="none"/></marker>',
+        "</defs>",
+        f'<rect id="canvas-background" x="0" y="0" width="{int(width)}" height="{int(final_height)}" fill="#ffffff"/>',
+    ] + body_parts
     parts.append("</svg>")
     return "\n".join(parts)
 

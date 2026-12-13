@@ -374,8 +374,8 @@ def validate_traceability(series, data_len, errors, warnings, path, si):
         errors.append(f"{path}.series[{si}] ({sid}) 缺少 row_refs")
     elif not isinstance(refs, list):
         errors.append(f"{path}.series[{si}] ({sid}) 的 row_refs 应为数组，实际 {type(refs).__name__}")
-    elif data_len and len(refs) != data_len:
-        errors.append(f"{path}.series[{si}] ({sid}) 的 row_refs 长度 ({len(refs)}) 与数据长度 ({data_len}) 不一致")
+    elif data_len and len(refs) < data_len:
+        errors.append(f"{path}.series[{si}] ({sid}) 的 row_refs 长度 ({len(refs)}) 小于数据长度 ({data_len})")
 
 
 def validate_error_fields(series, data_len, errors, warnings, path, si):
@@ -445,6 +445,14 @@ def compare_categories(chart, series, registry, errors, warnings, path):
     if not headers:
         return
     rows_by_id = {r.get("row"): r.get("values") for r in (table.get("rows") or []) if isinstance(r, dict)}
+    skel = table.get("chart_skeleton") or {}
+    if skel.get("table_layout") == "tidy_pivoted":
+        valid_cats = {str(vals[0]).strip() for vals in rows_by_id.values() if vals}
+        for i, cat in enumerate(cats):
+            if str(cat).strip() not in valid_cats:
+                errors.append(f"{path}.x_axis.categories[{i}] = {cat!r} 未出现在源表第1列中")
+                break
+        return
     refs = first.get("row_refs")
     for i, cat in enumerate(cats):
         ref = refs[i] if isinstance(refs, list) and i < len(refs) else None
@@ -475,6 +483,24 @@ def compare_series(series, chart_type, data, registry, errors, warnings, path, s
 
     if chart_type == "box":
         return  # 箱线图是原始数据汇总，不逐点比对（结构校验见 ⑨）
+    skel = table.get("chart_skeleton") or {}
+    if skel.get("table_layout") == "tidy_pivoted":
+        skel_series = skel.get("series") or []
+        lbl = str(series.get("label") or "").strip().lower()
+        matched_s = next(
+            (ss for ss in skel_series if str(ss.get("label") or "").strip().lower() == lbl or ss.get("series_id") == series.get("series_id")),
+            None,
+        )
+        if matched_s is None:
+            warnings.append(f"{path}.series[{si}] ({sid}) 未在 tidy_pivoted 透视序列中匹配到同名分组")
+            return
+        src_vals = matched_s.get("values") or []
+        for i, v in enumerate(data):
+            if i < len(src_vals):
+                s_num, v_num = parse_number(src_vals[i]), parse_number(v)
+                if s_num is not None and v_num is not None and not close(s_num, v_num):
+                    errors.append(f"{path}.series[{si}] ({sid})[{i}] 均值 {v_num} 与 tidy 源表分组均值 {s_num} 不一致")
+        return
     if kind != "col" or not (1 <= num <= len(headers)):
         errors.append(f"{path}.series[{si}] ({sid}) 的 source_ref 列号 col{num} 超出源表列数 {len(headers)}")
         return

@@ -1,0 +1,52 @@
+{
+  "_schema_note": "本文件是 result.json 的填写模板（示例占位值不代表真实案例）。case.json.output_contract 是唯一正式契约，优先于本模板。",
+  "case_id": "<与 /input/case.json 一致>",
+  "status": "success | partial | failed",
+  "status_reason": "失败/降级原因；success 时可为空或写明范围限制",
+  "result": {
+    "task_type": "scientific_diagram",
+    "diagram_type": "mechanism | pathway | architecture",
+    "title": "图标题（来自来源或任务说明）",
+    "entities": [
+      {
+        "entity_id": "N01",
+        "label": "实体名（精确，不缩写/不翻译出歧义）",
+        "type": "protein | gene | promoter | molecule | receptor | step | measurement | complex",
+        "group": "上游 | 核心 | 下游 | Membrane | Nucleus | 其他模块名（Membrane=磷脂双分子层，Nucleus=双层核膜）",
+        "role": "activator | receptor | kinase | transcription factor | target | inhibitor | 其他角色",
+        "source_ref": "S1（证据台账里的来源 ID）",
+        "origin": "reported | inferred"
+      }
+    ],
+    "relationships": [
+      {
+        "rel_id": "R01",
+        "from": "N01",
+        "to": "N02",
+        "rel_type": "activation | inhibition | binding | containment | causal | parallel",
+        "direction": "A->B | A-|B | A--B | contains",
+        "label": "关系标注（磷酸化/抑制/结合/包含…）",
+        "source_ref": "S1",
+        "origin": "reported | inferred"
+      }
+    ],
+    "legend_mapping": [],
+    "layout": {
+      "hierarchy": ["上游", "核心", "下游"],
+      "grouping": {"N01": "上游"},
+      "direction_flow": "left_to_right | top_to_bottom",
+      "notes": "布局说明"
+    },
+    "source_files": [{"path": "/app/output/diagram.svg", "format": "svg", "editable": true}],
+    "export_files": [
+      {"path": "/app/output/diagram.png", "format": "png", "dpi": 300},
+      {"path": "/app/output/diagram.pdf", "format": "pdf"}
+    ]
+  },
+  "evidence": [
+    {"evidence_id": "E01", "source_id": "S1", "claim": "断言", "kind": "reported | inferred", "anchor": "S1.¶5", "quote": "原文短引文"}
+  ],
+  "uncertainty": {"reported": [], "inferred": [], "missing": [], "conflicts": []},
+  "sources": [{"source_id": "S1", "path": "实际源文件路径", "kind": "pdf | text | table"}],
+  "change_record": [{"step": "Step2", "action": "从 S1 抽取 N 实体、M 关系", "reason": "..."}]
+}

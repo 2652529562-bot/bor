@@ -1,0 +1,35 @@
+{
+  "_schema_note": "本文件是 result.result.chart 的填写模板（占位值非真实案例）。case.json.output_contract 是唯一正式契约。字段完整语义见 templates/chart-spec.md 与 SKILL.md。",
+  "chart_type": "bar | barh | stacked_bar | line | scatter | box | heatmap | multi_panel",
+  "x_axis": {
+    "label": "取源表表头/任务原文，精确命名",
+    "unit": "有单位才写，量级前缀不改动",
+    "categories": ["与源表行顺序一致"]
+  },
+  "y_axis": {
+    "label": "取源表表头/任务原文",
+    "unit": "有单位才写",
+    "scale": "linear | log（仅来源明确对数轴时）"
+  },
+  "series": [
+    {
+      "series_id": "S1",
+      "label": "序列名（源表表头清洗标签）",
+      "values": [95.2, 88.4, 72.1],
+      "errors": "或 errors_sd / errors_sem / sd / sem（只填来源实际报告的一种）",
+      "color": "#3a6ea5",
+      "shape": "circle | square | triangle | diamond（仅折线/散点图例）",
+      "source_ref": "data.csv.col2",
+      "row_refs": ["data.csv.r1", "data.csv.r2", "data.csv.r3"]
+    }
+  ],
+  "annotations": [{"from_idx": 0, "to_idx": 1, "label": "* | ns | p<0.05"}],
+  "show_values": true,
+  "legend_mapping": [],
+  "points": "[[x1,y1],[x2,y2],...]（仅 scatter，不用 categories）",
+  "matrix": "[[..],[..]]（仅 heatmap）",
+  "row_labels": "[]（仅 heatmap，行标签）",
+  "col_labels": "[]（仅 heatmap，列标签）",
+  "raw_groups": "[[组1原始值...],[组2原始值...]]（仅 box，优先原始数据）",
+  "panels": "[]（仅 multi_panel，子 chart 数组）"
+}

@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PY_MODS = ("pdfplumber", "pypdf", "fitz", "PIL", "openpyxl", "reportlab", "cairosvg", "lxml")
+PY_MODS = ("matplotlib", "numpy", "scipy", "pandas", "shapely", "pdfplumber", "pypdf", "fitz", "PIL", "openpyxl", "reportlab", "cairosvg", "lxml")
 CLI_TOOLS = ("rsvg-convert", "inkscape", "soffice", "libreoffice", "pdftoppm", "pdffonts", "pdfinfo", "fc-list", "fc-match", "mutool", "chromium", "google-chrome", "gs")
 
 

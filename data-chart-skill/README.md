@@ -16,7 +16,8 @@ data-chart-skill/
 │   ├── validate_result.py          # result.json 九项确定性校验（数值/图例/单位/误差棒/溯源/…）
 │   └── export_diagram.py           # SVG 可编辑性审计 + 多引擎 PNG/PDF 导出（含 EPS/TIFF 可选）
 ├── assets/example/                 # 最小调用示例（合成示例，非正式案例答案）
-├── templates/chart-spec.md         # 图表规格填充模板（字段对照表）
+├── templates/chart_schema.json     # 图表规格 JSON 模板（Agent 填写的 schema）
+├── templates/chart-spec.md         # 图表规格字段对照表（markdown 说明）
 └── GITHUB_URL.txt                  # 作品 GitHub 公开链接
 ```
 

@@ -388,7 +388,8 @@ def _empty_legend_handle(ax, color: str, lbl: str):
 def _draw_heatmap_mpl(ax, chart: dict, gid_map: dict[str, str]) -> None:
     import matplotlib.pyplot as plt
     from matplotlib import colormaps as mpl_colormaps
-    from matplotlib.colors import Normalize
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import Normalize, TwoSlopeNorm
     from matplotlib.patches import Rectangle
 
     matrix = chart.get("matrix") or []
@@ -417,12 +418,17 @@ def _draw_heatmap_mpl(ax, chart: dict, gid_map: dict[str, str]) -> None:
     vmax = float(chart["vmax"]) if is_valid_num(chart.get("vmax")) else max(flat)
     if vmax <= vmin:
         vmax = vmin + 1.0
-    cmap_name = clean_str(chart.get("cmap") or "viridis")
+    user_cmap = clean_str(chart.get("cmap") or "").strip()
+    is_diverging = (vmin < 0.0 < vmax)
+    cmap_name = user_cmap or ("RdBu_r" if is_diverging else "viridis")
     try:
         cmap = mpl_colormaps.get_cmap(cmap_name)
     except Exception:
         cmap = plt.get_cmap("viridis")
-    norm = Normalize(vmin=vmin, vmax=vmax)
+    if is_diverging and not user_cmap:
+        norm = TwoSlopeNorm(vmin=vmin, vcenter=0.0, vmax=vmax)
+    else:
+        norm = Normalize(vmin=vmin, vmax=vmax)
     src = clean_str(chart.get("source_ref") or "matrix").strip()
     annotate = bool(chart.get("show_values", True))
 
@@ -457,6 +463,14 @@ def _draw_heatmap_mpl(ax, chart: dict, gid_map: dict[str, str]) -> None:
         ax.set_xlabel(xlabel, fontweight="semibold", color="#0f172a")
     if ylabel:
         ax.set_ylabel(ylabel, fontweight="semibold", color="#0f172a")
+    sm = ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cbar = ax.figure.colorbar(sm, ax=ax, fraction=0.046, pad=0.04)
+    cbar.outline.set_linewidth(0.8)
+    cbar.outline.set_edgecolor("#334155")
+    cbar_lbl = clean_str(yax.get("unit") or chart.get("colorbar_label") or "")
+    if cbar_lbl:
+        cbar.set_label(cbar_lbl, fontsize=10, color="#0f172a")
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
@@ -707,12 +721,12 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
                 q1, q3, med = sm["q1"], sm["q3"], sm["median"]
                 wlo, whi = sm["whisker_lo"], sm["whisker_hi"]
                 tag = point_tag(src, gi, rows[gi])
-                rect = Rectangle((cx - half, q1), box_w, q3 - q1, facecolor="#f8fafc",
-                                 edgecolor=color, linewidth=1.3, zorder=3)
+                rect = Rectangle((cx - half, q1), box_w, q3 - q1, facecolor=color, alpha=0.22,
+                                 edgecolor=color, linewidth=1.4, label=lbl if first else None, zorder=3)
                 ax.add_patch(rect)
                 rect.set_gid(_gid_for(tag, gid_map))
                 med_line = ax.plot([cx - half, cx + half], [med, med], color=color,
-                                   linewidth=2.0, label=lbl if first else None, zorder=4)[0]
+                                   linewidth=2.0, zorder=4)[0]
                 med_line.set_gid(_gid_for(tag, gid_map))
                 ax.plot([cx, cx], [q3, whi], color=color, linewidth=1.1, zorder=3)
                 ax.plot([cx, cx], [q1, wlo], color=color, linewidth=1.1, zorder=3)
@@ -775,13 +789,13 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
             c1, c2 = int(ann.get("from_idx", 0)), int(ann.get("to_idx", 0))
             lbl = clean_str(ann.get("label") or "").strip()
             if 0 <= c1 < len(categories) and 0 <= c2 < len(categories) and lbl:
-                y_b = top_y + span * (0.09 + a_idx * 0.09)
+                y_b = top_y + span * (0.14 + a_idx * 0.11)
                 ax.plot([c1, c1, c2, c2], [y_b - span * 0.02, y_b, y_b, y_b - span * 0.02],
                         color="#0f172a", linewidth=1.1, zorder=4)
-                ax.text((c1 + c2) / 2.0, y_b + span * 0.01, lbl, ha="center", va="bottom",
+                ax.text((c1 + c2) / 2.0, y_b + span * 0.012, lbl, ha="center", va="bottom",
                         fontsize=10, fontweight="bold", color="#0f172a")
         cur_lo, cur_hi = ax.get_ylim()
-        need_hi = top_y + span * (0.14 + len(annotations) * 0.09)
+        need_hi = top_y + span * (0.20 + len(annotations) * 0.11)
         if need_hi > cur_hi:
             ax.set_ylim(cur_lo, need_hi)
 
@@ -789,9 +803,22 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
-    # 面板内图例（图例项数 == 序列数）
+    # 面板标题与面板内图例（避免两者碰撞）
+    panel_title = clean_str(chart.get("title") or "").strip()
     handles, labels = ax.get_legend_handles_labels()
-    if handles:
+    if panel_title and handles:
+        ax.set_title(panel_title, loc="left", fontsize=11, fontweight="bold", color="#0f172a", pad=12)
+        ncol = min(len(handles), 3)
+        ax.legend(
+            handles, labels,
+            loc="lower right",
+            bbox_to_anchor=(1.0, 1.01),
+            ncol=ncol,
+            frameon=False,
+        )
+    elif panel_title:
+        ax.set_title(panel_title, loc="left", fontsize=11, fontweight="bold", color="#0f172a", pad=10)
+    elif handles:
         ncol = min(len(handles), 4)
         ax.legend(
             handles, labels,
