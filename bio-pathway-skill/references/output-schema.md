@@ -23,7 +23,7 @@
 | 字段 | 类型 | 说明 |
 |-|-|-|
 | `task_type` | string | 固定 `"scientific_diagram"` |
-| `diagram_type` | string | `relationship_schematic`（关系示意图）/ `mechanism`（机制图）/ `flowchart`（流程图）/ `chart`（图表）；组织方实际案例类型 `editable_relationship_schematic` 按 `relationship_schematic` 处理（走 `build_svg.py`）|
+| `diagram_type` | string | `relationship_schematic`（关系示意图）/ `mechanism`（机制图）/ `flowchart`（流程图）/ `chart`（图表）；组织方实际案例类型 `biological_mechanism_pathway` 按 `mechanism`（生物机制/通路图）处理（走 `build_svg.py`）|
 | `title` | string | 图标题（含子图编号，如 `Figure 1. ...`）|
 | `entities` | array | 见下表 |
 | `relationships` | array | 见下表 |

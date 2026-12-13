@@ -132,3 +132,27 @@ python scripts/validate_result.py /app/output/result.json
 ```
 
 生成命令：`python scripts/build_chart.py --result /app/output/result.json -o /app/output/diagram.svg`。
+
+## 5. 生物机制/通路图的新编码示例（v2 补充）
+
+以下是本 Skill 针对「生物机制与通路图」的**关键编码约定**示意（非完整案例，仅展示字段用法）：
+
+- **已证实 vs 推测**：`origin: "reported"` 渲染为实线；`origin: "inferred"` 或 `evidence_strength: "proposed"` 渲染为**虚线半透明**，并登记进 `uncertainty.inferred`。
+- **基因/RNA 斜体 vs 蛋白直立**：`type: "gene"/"promoter"/"mrna"/"mirna"` 渲染为*斜体*；`type: "protein"/"kinase"/"receptor"` 为直立。
+- **区室**：`group: "Plasma Membrane"`（含 membrane → 磷脂双分子层）、`group: "Nucleus"`（含 nucleus → 双层核膜）、`group: "Cytoplasm"`/`"Extracellular"`。
+
+```json
+{
+  "entities": [
+    {"entity_id": "N07", "label": "Bcl2 mRNA", "type": "mrna", "group": "Cytoplasm", "source_ref": "S1", "origin": "reported"},
+    {"entity_id": "N08", "label": "MYC", "type": "gene", "group": "Nucleus", "source_ref": "S1", "origin": "reported"},
+    {"entity_id": "N09", "label": "Bcl-2", "type": "protein", "group": "Cytoplasm", "source_ref": "S1", "origin": "reported"}
+  ],
+  "relationships": [
+    {"rel_id": "R10", "from": "N08", "to": "N07", "rel_type": "transcription", "direction": "A->B", "label": "转录", "source_ref": "S1", "origin": "reported"},
+    {"rel_id": "R11", "from": "N09", "to": "N08", "rel_type": "inhibition", "direction": "A-|B", "label": "反馈抑制（推测）", "source_ref": "S1", "origin": "inferred", "evidence_strength": "proposed"}
+  ]
+}
+```
+
+> 上例中 `R11`（推测的反馈抑制）会渲染为虚线，并在 `uncertainty.inferred` 中登记——这正是"未知关系要明确标记"的落点。

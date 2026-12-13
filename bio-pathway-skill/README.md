@@ -1,4 +1,4 @@
-# scientific-diagram Skill (v14 — Biological Mechanism & Pathway)
+# bio-pathway Skill (v2 — Biological Mechanism & Pathway)
 
 Source-grounded biological mechanism & signaling pathway drawing workflow with **subcellular compartment primitives**, **gene/protein nomenclature**, **data-driven visual encoding**, **source-preserving SVG editing**, and **verified SVG/PNG/PDF export**.
 
