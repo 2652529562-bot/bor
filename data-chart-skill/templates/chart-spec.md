@@ -5,7 +5,9 @@
 
 ```json
 {
-  "chart_type": "bar | barh | stacked_bar | line | scatter | box | heatmap | multi_panel",
+  "chart_type": "bar | barh | stacked_bar | line | scatter | box | violin | heatmap | multi_panel",
+  "palette": "okabe_ito | nature | science（可选，默认 okabe_ito 色盲安全色板）",
+  "error_style": "bar | band（可选，line 图支持 band 阴影置信带）",
   "x_axis": {
     "label": "取源表表头/任务原文，精确命名",
     "unit": "有单位才写，量级前缀不改动",
@@ -21,8 +23,11 @@
       "series_id": "S1（唯一）",
       "label": "序列名",
       "values": [2.1, 3.4, 2.9],
-      "errors": "或 errors_sd / errors_sem（只填来源实际报告的一种）",
-      "color": "#3a6ea5",
+      "errors": "或 errors_sd / errors_sem / band（只填来源实际报告的一种）",
+      "ci_low": "可选（与 ci_high 配对用于非对称置信带）",
+      "ci_high": "可选",
+      "trendline": false,
+      "color": "#0072B2",
       "shape": "circle|square|triangle|diamond（仅折线/散点图例）",
       "source_ref": "data.csv.col2",
       "row_refs": ["data.csv.r1", "data.csv.r2", "data.csv.r3"]
@@ -43,8 +48,8 @@
 
 | chart_type | 必需字段 | 说明 |
 |---|---|---|
-| bar / barh / stacked_bar / line | `x_axis.categories` + `series[].values` | values 与 categories 等长 |
-| scatter | `series[].points` = `[[x1,y1],...]` | 不用 categories |
-| box | `series[].raw_groups`（原始数据）或 `summary`（五数概括） | 五数须 `min<=q1<=median<=q3<=max` |
+| bar / barh / stacked_bar / line | `x_axis.categories` + `series[].values` | values 与 categories 等长；`line` 支持 `error_style: "band"` 或 `band`/`ci_low`+`ci_high` |
+| scatter | `series[].points` = `[[x1,y1],...]` | 不用 categories；支持 `trendline: true` 自动绘制 OLS 拟合线并标注 $R^2$ 与 $p$ 值 |
+| box / violin | `series[].raw_groups`（原始数据）或 `summary`（五数概括，仅 `box`） | `violin` 自动渲染 KDE 核密度包络 + IQR 四分位箱线 + 确定性散点抖动（`rng=42`） |
 | heatmap | `matrix` + `row_labels`/`col_labels` | 标签数与矩阵行/列数一致 |
-| multi_panel | `panels`（子图数组） | 每 panel 是上述任一类型的子 chart |
+| multi_panel | `panels`（子图数组） | 每 panel 是上述任一类型的子 chart，自动加粗大写子图标签（`A`、`B`、`C`...） |

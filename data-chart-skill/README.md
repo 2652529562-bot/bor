@@ -1,23 +1,22 @@
-# scientific-data-chart Skill — README
+# scientific-data-chart Skill — README (v4.1.0)
 
 从源数据表（CSV/TSV/XLSX/JSON）生成「数值准确、可编辑、可回溯」的科研数据图表
 （柱状 / 折线 / 散点 / 箱线 / 热图 / 多面板），并交付可编辑 SVG 与可打开的 PNG/PDF。
-执行策略与字段语义见 `SKILL.md`；本文件是安装、依赖、调用、自查与失败处理的说明。
+执行策略见 `SKILL.md`，字段填写参考 `templates/chart-spec.md`；本文件是安装、依赖、调用、自查与失败处理的说明。
 
 ## 1. 目录结构
 
 ```text
 data-chart-skill/
-├── SKILL.md                        # 执行策略、时间门、P0/P1/P2、字段语义、最终序列
+├── SKILL.md                        # 执行策略与 build-first / post-build QA 规则
 ├── README.md                       # 本文件
 ├── scripts/
 │   ├── extract_data.py             # 源数据表 → *_table.json（含逐格来源锚点）
-│   ├── build_chart.py              # result.json → 可编辑 chart.svg（双引擎 + data-source 溯源）
+│   ├── build_chart.py              # result.json → 可编辑 chart.svg（双引擎；有真实锚点时写 data-source）
 │   ├── validate_result.py          # result.json 九项确定性校验（数值/图例/单位/误差棒/溯源/…）
 │   └── export_diagram.py           # SVG 可编辑性审计 + 多引擎 PNG/PDF 导出（含 EPS/TIFF 可选）
 ├── assets/example/                 # 最小调用示例（合成示例，非正式案例答案）
-├── templates/chart_schema.json     # 图表规格 JSON 模板（Agent 填写的 schema）
-├── templates/chart-spec.md         # 图表规格字段对照表（markdown 说明）
+├── templates/chart-spec.md         # 图表规格填充模板（字段对照表）
 └── GITHUB_URL.txt                  # 作品 GitHub 公开链接
 ```
 
@@ -47,11 +46,23 @@ python scripts/build_chart.py --result /app/output/result.json -o /app/output/ch
 
 - 支持 `bar / barh / stacked_bar / line / scatter / box / heatmap / multi_panel`。
 - 双引擎：`auto` 优先 matplotlib（`svg.fonttype='none'` 保留全部 `<text>`，自动探测 CJK 字体）；缺失时降级纯标准库引擎。
-- 每个图元 SVG 元素写 `data-source`（柱/线/箱 `<source_ref>.col<N>.<row_ref>`、散点 `.pt<N>.<row_ref>`、热图 `.r<行>.c<列>`）。
-- 自动补齐并回写每个 series 的 `source_ref`/`row_refs` 到 result.json。
+- 仅当输入包含真实来源锚点时，图元才写 `data-source`（柱/线/箱 `<source_ref>.col<N>.<row_ref>`、散点 `.pt<N>.<row_ref>`、热图 `.r<行>.c<列>`）；没有来源锚点时不伪造溯源属性。
+- 仅保留源数据抽取明确提供的 `source_ref`/`row_refs`；不会用 `S1`、`r1` 等序号伪造来源锚点。缺少来源时仍可生成图表，但 QA 会报告溯源缺口。
 - 退出码：0=成功；1=数据/结构错误；2=文件错误。
 
-### 2.3 validate_result.py — 九项确定性校验
+### 2.3 run_pipeline.py — build-first 一键流水线
+
+```bash
+python scripts/run_pipeline.py --mode build --result /app/output/result.json \\
+  --data '/app/work/extracted/*_table.json' --out-dir /app/output --name chart
+```
+
+固定顺序：`build_chart.py` → `export_diagram.py` → `validate_result.py`。
+校验只在 SVG、PNG、PDF 已生成后运行；校验错误以 `[WARN]` 汇报，不阻断交付。流水线会将真实生成文件路径写入 `result.source_files` / `result.export_files`，再执行文件存在性检查。
+构建或导出本身失败仍会返回非零退出码。构建阶段会补齐可确定生成的
+真实交付文件清单，因此 QA 固定在 build + export 之后运行，且不阻断已生成的文件。
+
+### 2.4 validate_result.py — 九项确定性校验
 
 ```bash
 python scripts/validate_result.py /app/output/result.json
@@ -63,10 +74,10 @@ python scripts/validate_result.py /app/output/result.json --data '/app/work/extr
   ④y_axis/单位存在与源表单位一致、量级异常；⑤误差棒声明缺字段/空/长度不符；⑥`source_ref`+`row_refs` 长度一致；
   ⑦占位/乱码；⑧中文 mojibake；⑨multi_panel/box 五分位数/heatmap 矩阵维度。
 - `--data` 可给多次，**glob 需加引号**让 Python 自己展开；`--check-files` 校验 source_files/export_files 真实存在。
-- `[WARN]` 不阻断（按 SKILL.md 记入 result.json 后继续）；`[FAIL]` 才需修 P0。
+- `[WARN]` / `[FAIL]` 均作为 QA 结果报告，不阻断已经成功生成的交付物；QA 结果不会自动写成用户确认过的科学事实。
 - 退出码：0=通过（可带警告）；1=校验失败；2=文件错误。
 
-### 2.4 export_diagram.py — 导出与可编辑性审计
+### 2.5 export_diagram.py — 导出与可编辑性审计
 
 ```bash
 python scripts/export_diagram.py /app/output/chart.svg \
@@ -126,7 +137,7 @@ python scripts/export_diagram.py /app/output/chart.svg \
 }
 ```
 
-说明：`errors`/`errors_sd`/`errors_sem`/`sd`/`sem` 选来源实际报告的一种；散点用 `points`，箱线用 `raw_groups` 或 `summary`，热图用 `matrix`+`row_labels`/`col_labels`。完整字段语义见 `SKILL.md` §5。
+说明：`errors`/`errors_sd`/`errors_sem`/`sd`/`sem` 选来源实际报告的一种；散点用 `points`，箱线用 `raw_groups` 或 `summary`，热图用 `matrix`+`row_labels`/`col_labels`。字段填写说明见 `templates/chart-spec.md`。
 
 ## 5. 最小调用示例（端到端）
 
@@ -136,16 +147,16 @@ python scripts/extract_data.py --input /input/data.csv -o /app/work/extracted
 
 # 2) 写 /app/output/result.json（Agent 依据 *_table.json + task.md 冻结图表规格后写入）
 
-# 3) 出图（自动补齐/回写 source_ref、row_refs）
+# 3) 一键 build-first 流水线：先构建、再导出、最后做非阻断 QA
+python scripts/run_pipeline.py --mode build --result /app/output/result.json \\
+  --data '/app/work/extracted/*_table.json' --out-dir /app/output --name chart
+
+# 也可分别执行：构建 → 导出 → 校验（校验不得前置）
 python scripts/build_chart.py --result /app/output/result.json -o /app/output/chart.svg
-
-# 4) 导出 + 可编辑性审计
-python scripts/export_diagram.py /app/output/chart.svg \
-  --png /app/output/chart.png --pdf /app/output/chart.pdf --dpi 300 \
+python scripts/export_diagram.py /app/output/chart.svg \\
+  --png /app/output/chart.png --pdf /app/output/chart.pdf --dpi 300 \\
   -o /app/work/export_report.json
-
-# 5) 校验（数值闭环比对 + 文件存在性）
-python scripts/validate_result.py /app/output/result.json \
+python scripts/validate_result.py /app/output/result.json \\
   --data '/app/work/extracted/*_table.json' --check-files
 ```
 
@@ -161,7 +172,7 @@ python scripts/export_diagram.py /app/output/chart.svg \
   --png /app/output/chart.png --pdf /app/output/chart.pdf --dpi 300 \
   -o /app/work/export_report.json
 
-# 溯源抽查：SVG 中每个图元应带 data-source，且与 result.json 的 source_ref/row_refs 同源
+# 溯源抽查：有真实 source_ref/row_refs 的图元应带 data-source，且与 result.json 同源
 grep -o 'data-source="[^"]*"' /app/output/chart.svg | sort | uniq -c | head
 
 # 交付文件清单（只应包含真实存在的文件）
@@ -177,8 +188,8 @@ ls -la /app/output/
 - **matplotlib 缺失且含中文**：`--engine stdlib` 出图后必须巡检 PNG 是否豆腐块（`□`）；出现则记录「CJK 字形不可核验」并降级 status，不谎报中文正常。
 - **导出引擎全缺**：SVG 本身仍是可编辑交付物；result.json 如实写导出失败与原因，`status` 按 P0 是否齐备定，不伪造 PNG/PDF。
 - **来源冲突/歧义/缺失**：一律进 `uncertainty`/`change_record`；不确定的数值、单位、误差棒类型、显著性、样本量写「未报告/未核验」，绝不补造。
-- **机器告警**：不设「自评 <X 分必须重做」硬门槛；告警记入 result.json 后继续，P0 优先。
-- **脚本失败**：只换一次最简回退，记录回退路径与限制，不反复重试同一失败路线。
+- **机器 QA**：必须在 build + export 之后运行；QA findings 是非阻断报告，不得覆盖或丢弃已生成文件。不设「自评 <X 分必须重做」硬门槛。
+- **真实执行失败**：build 或 export 失败时如实报告；保留已生成的部分文件，记录失败阶段与限制，不反复重试同一失败路线。
 - **可编辑源与导出同步**：每次改规格/源后重导出；不单独改 PNG 而让 SVG 过期。
 
 ## 8. GitHub 链接

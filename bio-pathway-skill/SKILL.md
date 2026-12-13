@@ -1,50 +1,157 @@
 ---
 name: scientific-diagram
 description: >
-  Publication-grade biological mechanism, signaling pathway, and source-preserving SVG diagram
-  workflow. Supports primary PDF/table source extraction with vector figure topology, biological
-  compartment primitives (phospholipid bilayer, double nuclear envelope, TSS promoter arrows,
-  RNA, metabolite, inhibitor/drug, pathway outcome banners), gene/protein nomenclature (italic
-  genes vs. upright proteins), data-driven node/edge encoding (fill, size_scale, stroke_width,
-  proposed/inferred dashed uncertainty), Sugiyama+Shapely routing (left_to_right & top_to_bottom),
-  source-preserving SVG editing (ID or spatial text-to-shape), and high-DPI PNG/PDF export.
+  Evidence-constrained biological mechanism and pathway diagram workflow. Uses an atomic
+  evidence graph, SBGN-inspired semantic annotations, biological context preservation,
+  feedback-aware layered layout, editable SVG compilation, source-preserving edits,
+  and independent structural/biological QA with non-blocking advisory reports.
 ---
 
-# Biological Mechanism & Pathway Diagram Skill (v2)
+# Biological Mechanism & Pathway Skill (v15.0.0)
 
-## Core Rules (Non-Negotiable)
-1. **Primary-Source Fidelity**: Every entity, compartment, PTM (`P`, `Ub`, `Ac`, `Me`), data encoding, and relationship MUST trace directly to the provided primary sources (`task.md`, PDFs, tables, or input SVG). Never invent mechanisms or data.
-2. **Nomenclature & Disambiguation**: Distinguish genes/mRNA (`type: "gene"` / `"promoter"` / `"mrna"`, rendered in *italics*) from proteins (`type: "protein"` / `"kinase"` / `"receptor"`, upright). Keep species prefixes, isoform suffixes, and canonical names consistent; never plot synonyms as duplicate nodes.
-3. **Demonstrated vs. Proposed**: Set `origin: "reported"` for demonstrated direct mechanisms (solid strokes) and `origin: "inferred"` or `evidence_strength: "proposed"` for speculative/indirect links (automatically rendered as dashed translucent edges and recorded in `uncertainty.inferred`).
-4. **Source-Preserving Edits & Real Exports**: Always deliver real editable `.svg`, 300 DPI `.png`, and vector `.pdf`, and visually inspect the `.png`. When editing an existing `.svg`, NEVER redraw from scratch—use `scripts/edit_svg.py` (or `run_pipeline.py --mode edit`).
+## Mission
 
-## Fast 2-Step Workflow
+Produce scientifically faithful, visually legible, editable biological mechanism and pathway
+figures. Optimize the delivered artifact, not an invented self-score. The case's `task.md`,
+`case.json`, `output_contract`, and supplied primary sources always outrank this Skill.
 
-### Step 1: Extract Primary Sources & Inspect Input
-- Run `python scripts/extract_sources.py --input <source_file> -o work/extracted` on every PDF, CSV, TSV, XLSX, or JSON input.
-  - For PDFs, this extracts anchored paragraphs (`P1.pX.¶Y`), cropped figure PNGs (`figures/fig_N_pM.png`), AND vector topology (`figures/fig_N_pM_topology.json`).
-- If editing an existing `.svg`, run `python scripts/svg_inventory.py <input.svg>` to inspect IDs and text elements.
+## Architecture
 
-### Step 2: Build or Edit + Export + Validate (1 Command)
-- **New Biological Mechanism / Pathway (`biological_mechanism_pathway`)**:
-  Write `result.json` following `references/output-schema.md` and `templates/diagram-spec.md`:
-  - **Compartments (`group` + `layout.hierarchy`)**: `Extracellular`, `Plasma Membrane` (phospholipid bilayer beads), `Cytoplasm`, `Nucleus` (double-membrane nuclear envelope). Set `layout.direction_flow` to `"top_to_bottom"` or `"left_to_right"`.
-  - **Entity `type`s & Data Encoding**: `ligand`/`molecule`, `receptor`, `protein`/`kinase`/`enzyme`, `gene`/`promoter` (TSS bent arrow, *italic*), `rna`/`mrna`/`mirna` (*italic*), `metabolite`/`ion`, `inhibitor`/`drug` (red octagon), `pathway`/`phenotype`, `measurement`. Optional encoding fields: `fill`, `stroke`, `size_scale` (`0.8`–`1.4`), `badge` (`"P"`, `"Ub"`), `species`, `synonyms`.
-  - **Typed Edges & Data Encoding**: `activation`, `phosphorylation`, `ubiquitination`, `recruitment`, `catalysis`, `transcription`, `translocation`, `inhibition`, `degradation`, `binding`, `containment` (nested complexes). Optional encoding fields: `stroke_width`/`weight` (`1.0`–`4.2`), `color`, `evidence_strength`.
-  - **Legend Consistency**: Match `legend_mapping` `color`, `shape` (`arrow`, `dashed_arrow`, `blunt`, `square`, `circle`), and `stroke_width` to the diagram.
-  ```bash
-  python scripts/run_pipeline.py --mode build --result result.json --out-dir out/ --name figure
-  ```
-- **Source-Preserving Edit of Existing SVG** (supports both Skill IDs and external Illustrator/Inkscape/BioRender SVGs):
-  ```bash
-  python scripts/run_pipeline.py --mode edit --svg input.svg --out-dir out/ --name edited -- \
-    --rename-node "Old Label=New Label" --fill-node "Target=#fde68a" --recolor-node "Target=#b45309" \
-    --set-edge-style R1=inhibition --title "Updated Title"
-  ```
-- **Optional Advisory Self-Audit** (informational warnings only, never a hard gate):
-  ```bash
-  python scripts/self_audit.py --result result.json --svg out/figure.svg
-  ```
+**Source material → atomic evidence ledger → typed biological graph → constrained layout →
+editable SVG compiler → real PNG/PDF export → independent advisory audits.**
+
+The LLM interprets scientific claims; deterministic code handles reproducible structure,
+rendering, export, and checks. Do not ask a renderer to decide biology, and do not ask a
+self-audit score to decide whether to deliver.
+
+## Non-negotiable scientific rules
+
+1. Every biologically meaningful node/edge must be supported by supplied evidence or be
+   explicitly marked `origin="inferred"` and registered in `uncertainty.inferred`.
+2. A `source_ref` is a locator, not proof. Prefer `evidence_refs` linking an entity/edge to
+   atomic evidence records. Never fabricate quotes, page/paragraph/table anchors, identifiers,
+   gene symbols, PTM sites, or measurements.
+3. Preserve species, cell/tissue, stimulus, perturbation, dose/time, isoform, compartment,
+   and evidence qualifiers whenever the source supplies them.
+4. Binding/association ≠ activation; phosphorylation ≠ activation; expression ≠ protein
+   activity; degradation ≠ inhibition; co-localization ≠ transport; correlation ≠ causation.
+5. Preserve feedback loops. Layout may route a cycle around nodes but must not delete its edge.
+6. Distinguish genes/promoters/RNA (italic convention) from proteins (upright). Do not attach
+   protein PTM badges to genes or nucleic-acid nodes.
+7. A visual convention (color/shape) must be declared as a convention, not presented as
+   sourced biological meaning.
+8. When editing an existing SVG, inventory and preserve source structure; do not redraw it
+   unless the task explicitly requests reconstruction.
+
+## Capability-based model roles
+
+Consult `references/model-routing.md`. Use a vision-capable model for figure reading, a strong
+scientific reasoning model for evidence/causality, a code-specialized model for scripts, and
+a separate reviewer for red-team review **only when those capabilities are actually available**.
+Do not claim model switching or external lookups that did not occur. If only one model is
+available, run extraction, synthesis, and adversarial review as separate passes and disclose
+that they are not independent model votes.
+
+## Workflow
+
+### 1. Inspect the task and environment
+
+- Read the complete task, `case.json`, `output_contract`, and every supplied source.
+- Run `python scripts/inspect_env.py -o work/env_report.json`.
+- Use available PDF/table/SVG extraction tools. Do not assume packages or external services.
+- For PDFs, inspect both extracted text and relevant page/figure images; captions alone may not
+  expose arrow direction or panel-specific context.
+
+### 2. Build an atomic evidence ledger
+
+For each claim, record:
+- `evidence_id`, `source_id`, `claim`, `kind`, `anchor`, `quote` or visual description;
+- species/cell/tissue/condition and evidence qualifier if present;
+- whether the claim is directly reported, inferred, missing, or conflicting.
+
+An entity/edge should use `evidence_refs: ["E01"]` and a source-native `source_ref` where
+possible. One source can support several distinct claims; do not reuse one vague citation
+for every edge. See `references/biological-evidence-model.md`.
+
+### 3. Construct the typed graph
+
+- Separate molecular entities, modified states, complexes, compartments, processes, and
+  phenotypic outcomes.
+- Use typed relations from `references/scientific-relation-grammar.md`.
+- Use explicit process/reaction nodes when the source describes substrate → reaction →
+  product, multi-substrate chemistry, cleavage, synthesis, or stoichiometry.
+- Keep `activation`, `inhibition`, `binding`, `phosphorylation`, and `expression` distinct.
+- Preserve context-specific parallel branches and feedback edges.
+- Use `references/output-schema.md` as a compatibility guide only; the case contract wins.
+
+### 4. Choose visual grammar and layout
+
+- Choose `left_to_right` for canonical cascades; `top_to_bottom` for vertical signaling or
+  transcriptional cascades; use radial only when the source itself is hub-and-spoke.
+- Use compartments only when source-supported. Membrane/nuclear-envelope decorations must
+  not imply unsupported localization.
+- Use consistent arrowheads: activation/process flow vs inhibitory blunt bar vs neutral
+  binding/association.
+- Use dashed/low-opacity edges only for explicit proposed/inferred claims.
+- Prefer SBGN-inspired classes in `references/sbgn-profile.md`; do not claim full SBGN-ML
+  conformance from SVG annotations alone.
+- The native Sugiyama/barycenter layout remains deterministic. Graphviz `dot` is available
+  in some environments as an independent layout comparator; do not silently change backends
+  or discard feedback edges to make a DAG.
+
+### 5. Build, export, then audit
+
+New pathway:
+```bash
+python scripts/run_pipeline.py --mode build --result result.json --out-dir out --name pathway
+```
+
+Chart:
+```bash
+python scripts/run_pipeline.py --mode chart --result result.json --out-dir out --name chart
+```
+
+Existing SVG:
+```bash
+python scripts/run_pipeline.py --mode edit --svg input.svg --out-dir out --name edited -- \
+  --rename-node "Old=New"
+```
+
+The pipeline builds first. Export and structural/biological audits happen after build.
+Validation findings are advisory and **must not block or erase already-generated deliverables**.
+A genuine builder failure remains a build failure. If PNG/PDF export fails, retain the SVG and
+report exactly which formats are missing.
+
+Optional independent reports:
+```bash
+python scripts/validate_biology.py result.json -o out/pathway.biology_audit.json
+python scripts/self_audit.py --result result.json --svg out/pathway.svg
+```
+
+### 6. Visual and scientific red-team review
+
+Inspect the actual rendered PNG at full resolution and at presentation size. Check:
+- no clipped labels, overlapping nodes, hidden arrowheads, edge-label collisions, or legend
+  intrusion;
+- arrow direction and blunt-end semantics match the structured graph;
+- feedback loops remain present and readable;
+- compartments, nested complexes, PTM badges, and gene italics are correct;
+- every critical edge is evidence-linked and context has not been stripped;
+- PNG/PDF really open; report measured dimensions, DPI metadata, fonts, and color profile
+  verification status separately.
+
+If a reviewer finds a clear supported defect, patch only that defect and rerun relevant tests.
+Do not force rework for subjective preferences or a self-invented score threshold.
 
 ## References
-- `references/output-schema.md`, `references/scientific-relation-grammar.md`, `references/source-preservation.md`, `references/quality-checklist.md`, `references/scoring-rubric.md`, `references/exception-handling.md`, `assets/example/example.md`.
+
+- `references/output-schema.md`
+- `references/scientific-relation-grammar.md`
+- `references/biological-evidence-model.md`
+- `references/sbgn-profile.md`
+- `references/model-routing.md`
+- `references/source-preservation.md`
+- `references/quality-checklist.md`
+- `references/scoring-rubric.md` (explicitly non-official)
+- `references/exception-handling.md`
+- `assets/example/example.md`

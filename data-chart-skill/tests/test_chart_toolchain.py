@@ -234,5 +234,195 @@ class DataChartToolchainTests(unittest.TestCase):
             self.assertTrue((out_dir / "tidy_chart.png").stat().st_size > 1000)
             self.assertTrue((out_dir / "tidy_chart.pdf").stat().st_size > 1000)
 
+
+    def test_pipeline_builds_before_advisory_traceability_validation(self) -> None:
+        """Build-first remains non-blocking, but missing provenance is never fabricated."""
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            result_path = d / "result.json"
+            result_path.write_text(json.dumps({
+                "case_id": "build_first_regression",
+                "status": "success",
+                "result": {
+                    "title": "Build-first regression",
+                    "chart": {
+                        "chart_type": "bar",
+                        "x_axis": {"label": "Group", "categories": ["A", "B"]},
+                        "y_axis": {"label": "Value", "unit": "a.u."},
+                        "series": [{
+                            "series_id": "S1", "label": "Control",
+                            "values": [1.0, 2.0], "color": "#3a6ea5"
+                        }]
+                    }
+                }
+            }), encoding="utf-8")
+            out_dir = d / "out"
+            proc = subprocess.run([
+                sys.executable, str(SCRIPTS / "run_pipeline.py"),
+                "--mode", "build", "--result", str(result_path),
+                "--out-dir", str(out_dir), "--name", "build_first", "--dpi", "72"
+            ], text=True, capture_output=True)
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\\n" + proc.stderr)
+            for suffix in (".svg", ".png", ".pdf"):
+                self.assertTrue((out_dir / f"build_first{suffix}").exists(), suffix)
+                self.assertGreater((out_dir / f"build_first{suffix}").stat().st_size, 0, suffix)
+
+            final = json.loads(result_path.read_text(encoding="utf-8"))
+            series = final["result"]["chart"]["series"][0]
+            self.assertNotIn("source_ref", series)
+            self.assertNotIn("row_refs", series)
+            svg_text = (out_dir / "build_first.svg").read_text(encoding="utf-8")
+            self.assertNotIn("data-source=", svg_text)
+
+            source_files = final["result"]["source_files"]
+            export_files = final["result"]["export_files"]
+            self.assertTrue(any(x.get("kind") == "svg" and Path(x["path"]).exists() for x in source_files))
+            self.assertTrue(any(x.get("kind") == "png" and Path(x["path"]).exists() for x in export_files))
+            self.assertTrue(any(x.get("kind") == "pdf" and Path(x["path"]).exists() for x in export_files))
+            self.assertIn("[WARN] Deliverables generated", proc.stdout)
+
+    def test_invalid_box_summary_is_not_silently_repaired(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            result_path = d / "invalid_box.json"
+            svg_path = d / "invalid_box.svg"
+            result_path.write_text(json.dumps({
+                "case_id": "invalid_box",
+                "status": "success",
+                "result": {
+                    "title": "Invalid summary",
+                    "chart": {
+                        "chart_type": "box",
+                        "x_axis": {"label": "Group", "categories": ["A"]},
+                        "y_axis": {"label": "Value", "unit": "a.u."},
+                        "series": [{
+                            "series_id": "B1", "label": "Control",
+                            "summary": {"min": 1, "q1": 4, "median": 3, "q3": 5, "max": 6},
+                            "color": "#3a6ea5"
+                        }]
+                    }
+                }
+            }), encoding="utf-8")
+            proc = subprocess.run([
+                sys.executable, str(SCRIPTS / "build_chart.py"),
+                "--result", str(result_path), "-o", str(svg_path)
+            ], text=True, capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(svg_path.exists())
+
+
+    def test_v5_sota_violin_band_trendline_multipanel_and_pixel_qa(self) -> None:
+        """Verify violin, line confidence band, scatter trendline, A/B labels, and OpenCV pixel QA."""
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            res_path = d / "sota_mp.json"
+            res_path.write_text(json.dumps({
+                "case_id": "sota_multipanel",
+                "status": "success",
+                "result": {
+                    "title": "SOTA Multi-Panel Assay (对照组 vs 实验组)",
+                    "chart": {
+                        "chart_type": "multi_panel",
+                        "palette": "okabe_ito",
+                        "panels": [
+                            {
+                                "title": "Cell Viability Distribution",
+                                "chart_type": "violin",
+                                "x_axis": {"label": "Group", "categories": ["Control", "DrugA"]},
+                                "y_axis": {"label": "Viability", "unit": "%"},
+                                "series": [{
+                                    "series_id": "V1",
+                                    "label": "Viability",
+                                    "raw_groups": [
+                                        [95.0, 98.0, 100.0, 102.0, 97.5, 99.1],
+                                        [42.0, 46.5, 44.0, 48.0, 41.5, 45.2],
+                                    ],
+                                    "source_ref": "assay.csv.col2",
+                                    "row_refs": ["assay.csv.r1", "assay.csv.r2"],
+                                }],
+                            },
+                            {
+                                "title": "Dose-Response Trend",
+                                "chart_type": "scatter",
+                                "x_axis": {"label": "Concentration", "unit": "uM"},
+                                "y_axis": {"label": "Inhibition", "unit": "%"},
+                                "series": [{
+                                    "series_id": "SC1",
+                                    "label": "Inhibition",
+                                    "trendline": True,
+                                    "points": [[1.0, 12.0], [2.0, 24.5], [4.0, 48.0], [8.0, 82.0]],
+                                    "source_ref": "dose.csv.col2",
+                                    "row_refs": ["dose.csv.r1", "dose.csv.r2", "dose.csv.r3", "dose.csv.r4"],
+                                }],
+                            },
+                            {
+                                "title": "Timecourse with 95% CI Band",
+                                "chart_type": "line",
+                                "error_style": "band",
+                                "x_axis": {"label": "Time", "categories": ["0h", "12h", "24h", "48h"]},
+                                "y_axis": {"label": "OD600", "unit": "AU"},
+                                "series": [{
+                                    "series_id": "L1",
+                                    "label": "Treatment",
+                                    "values": [0.15, 0.42, 0.78, 1.12],
+                                    "errors": [0.02, 0.05, 0.08, 0.10],
+                                    "source_ref": "tc.csv.col2",
+                                    "row_refs": ["tc.csv.r1", "tc.csv.r2", "tc.csv.r3", "tc.csv.r4"],
+                                }],
+                            },
+                            {
+                                "title": "Stacked Composition",
+                                "chart_type": "stacked_bar",
+                                "show_values": True,
+                                "x_axis": {"label": "Cohort", "categories": ["Pre", "Post"]},
+                                "y_axis": {"label": "Share", "unit": "%"},
+                                "series": [
+                                    {"series_id": "SB1", "label": "Responder", "values": [35.0, 68.0], "source_ref": "sb.csv.col2"},
+                                    {"series_id": "SB2", "label": "Non-Responder", "values": [65.0, 32.0], "source_ref": "sb.csv.col3"},
+                                ],
+                                "annotations": [{"from_idx": 0, "to_idx": 1, "label": "***"}],
+                            },
+                        ],
+                    },
+                },
+            }, ensure_ascii=False), encoding="utf-8")
+
+            out_dir = d / "out"
+            proc = subprocess.run([
+                sys.executable, str(SCRIPTS / "run_pipeline.py"),
+                "--mode", "build", "--result", str(res_path),
+                "--out-dir", str(out_dir), "--name", "sota_mp", "--dpi", "300"
+            ], text=True, capture_output=True)
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\n" + proc.stderr)
+            svg_path = out_dir / "sota_mp.svg"
+            png_path = out_dir / "sota_mp.png"
+            pdf_path = out_dir / "sota_mp.pdf"
+            self.assertTrue(svg_path.exists() and png_path.exists() and pdf_path.exists())
+
+            svg_text = svg_path.read_text(encoding="utf-8")
+            self.assertIn("data-source=", svg_text)
+            self.assertIn("$R^2$", svg_text)
+
+            # Verify OpenCV pixel QA in export_diagram.py --audit-only
+            rep_path = d / "audit_rep.json"
+            subprocess.run([
+                sys.executable, str(SCRIPTS / "export_diagram.py"),
+                str(svg_path), "--png", str(png_path), "--pdf", str(pdf_path),
+                "--dpi", "300", "--audit-only", "-o", str(rep_path)
+            ], check=True)
+            rep = json.loads(rep_path.read_text(encoding="utf-8"))
+            self.assertEqual(rep["engine"], "direct_matplotlib_or_preexisting")
+            px_qa = rep["png"].get("pixel_qa")
+            if px_qa is None:
+                try:
+                    import cv2  # noqa: F401
+                    import numpy  # noqa: F401
+                except ImportError:
+                    self.skipTest("OpenCV/NumPy not installed; pixel QA unavailable")
+                self.fail("pixel_qa missing despite OpenCV being present")
+            self.assertFalse(px_qa["blank_canvas"])
+            self.assertFalse(px_qa["edge_clipped"], msg=f"Edge clipped: {px_qa}")
+
+
 if __name__ == "__main__":
     unittest.main()

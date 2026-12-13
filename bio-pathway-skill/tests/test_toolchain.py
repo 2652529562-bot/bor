@@ -314,12 +314,13 @@ class ToolchainRegressionTests(unittest.TestCase):
                         {"rel_id": "E7", "from": "C1", "to": "G1", "rel_type": "translocation", "direction": "A->B", "label": "nuclear signal", "source_ref": "S1.p3"},
                         {"rel_id": "E8", "from": "G1", "to": "T1", "rel_type": "transcription", "direction": "A->B", "label": "transcribes", "source_ref": "S1.p3"},
                         {"rel_id": "E9", "from": "T1", "to": "P1", "rel_type": "activation", "direction": "A->B", "label": "promotes", "source_ref": "S1.p3"},
-                        {"rel_id": "E10", "from": "T1", "to": "K2", "rel_type": "degradation", "direction": "A-|B", "label": "feedback", "source_ref": "S1.p3"}
+                        {"rel_id": "E10", "from": "T1", "to": "K2", "rel_type": "degradation", "direction": "A->B", "label": "feedback", "source_ref": "S1.p3"}
                     ],
                     "layout": {"hierarchy": ["Extracellular", "Plasma Membrane", "Cytoplasm", "Nucleus"], "direction_flow": "top_to_bottom"},
                     "legend_mapping": [
                         {"legend_id": "LG1", "label": "Activation / Catalysis", "color": "#1e293b", "shape": "arrow", "data_key": "activation"},
-                        {"legend_id": "LG2", "label": "Inhibition / Degradation", "color": "#b91c1c", "shape": "blunt", "data_key": "inhibition"}
+                        {"legend_id": "LG2", "label": "Inhibition", "color": "#b91c1c", "shape": "blunt", "data_key": "inhibition"},
+                        {"legend_id": "LG3", "label": "Degradation", "color": "#c2410c", "shape": "open_arrow", "data_key": "degradation"}
                     ],
                     "source_files": [{"path": str(svg_p), "format": "svg", "editable": True}]
                 },
@@ -390,6 +391,112 @@ class ToolchainRegressionTests(unittest.TestCase):
             vp = subprocess.run([sys.executable, str(SCRIPTS / "validate_result.py"), str(bad_p)], capture_output=True, text=True)
             self.assertEqual(vp.returncode, 0)
             self.assertIn("混淆了基因与蛋白", vp.stdout)
+
+
+    def test_biological_audit_semantic_distinctions(self):
+        audit_path = SCRIPTS / "validate_biology.py"
+        payload = {
+            "case_id": "biology-red-team",
+            "sources": [{"source_id": "S1", "path": "paper.pdf", "kind": "pdf"}],
+            "evidence": [
+                {"evidence_id": "E1", "source_id": "S1", "claim": "A binds B", "anchor": "Fig. 1"},
+                {"evidence_id": "E2", "source_id": "S1", "claim": "B is phosphorylated", "anchor": "Fig. 2"},
+            ],
+            "uncertainty": {"inferred": []},
+            "result": {
+                "entities": [
+                    {"entity_id": "A", "label": "AKT1", "type": "protein", "source_ref": "S1.fig1", "evidence_refs": ["E1"]},
+                    {"entity_id": "B", "label": "FOXO3", "type": "protein", "source_ref": "S1.fig1", "evidence_refs": ["E1"]},
+                    {"entity_id": "C", "label": "FOXO3 gene", "type": "gene", "source_ref": "S1.fig2", "badge": "P"},
+                ],
+                "relationships": [
+                    {"rel_id": "R1", "from": "A", "to": "B", "rel_type": "binding", "direction": "A->B", "source_ref": "S1.fig1", "evidence_refs": ["E1"]},
+                    {"rel_id": "R2", "from": "A", "to": "B", "rel_type": "degradation", "direction": "A-|B", "source_ref": "S1.fig2", "requires_process_node": True},
+                    {"rel_id": "R3", "from": "B", "to": "A", "rel_type": "activation", "direction": "A->B", "source_ref": "S1.fig2"},
+                ],
+            },
+        }
+        inp = self.d / "bio_audit.json"
+        out = self.d / "bio_audit_report.json"
+        inp.write_text(json.dumps(payload), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(audit_path), str(inp), "-o", str(out)],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        report = json.loads(out.read_text(encoding="utf-8"))
+        codes = {x["code"] for x in report["findings"]}
+        self.assertIn("NEUTRAL_RELATION_DIRECTION", codes)
+        self.assertIn("PROCESS_NODE_REPRESENTATION", codes)
+        self.assertIn("PTM_ON_NUCLEIC_ACID", codes)
+        self.assertIn("SOURCE_ONLY_ANCHOR", codes)
+
+    def test_svg_contains_sbgn_and_evidence_metadata(self):
+        payload = json.loads(self.rp.read_text(encoding="utf-8"))
+        payload["result"]["entities"][0]["evidence_refs"] = ["E1"]
+        payload["result"]["relationships"][0]["evidence_refs"] = ["E1"]
+        self.rp.write_text(json.dumps(payload), encoding="utf-8")
+        svg = self.d / "semantic.svg"
+        self.run_script("build_svg.py", "--result", self.rp, "-o", svg)
+        txt = svg.read_text(encoding="utf-8")
+        self.assertIn('data-sbgn-class="simple chemical"', txt)
+        self.assertIn('data-evidence-refs="E1"', txt)
+
+    def test_self_audit_findings_are_non_blocking(self):
+        svg = self.d / "bad.svg"
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"></svg>', encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPTS / "self_audit.py"),
+                               "--result", self.rp, "--svg", svg],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        missing = subprocess.run([sys.executable, str(SCRIPTS / "self_audit.py"),
+                                  "--result", self.rp, "--svg", self.d / "missing.svg"],
+                                 capture_output=True, text=True, timeout=20)
+        self.assertEqual(missing.returncode, 0, missing.stdout + missing.stderr)
+
+    def test_pipeline_keeps_artifacts_when_postbuild_validation_fails(self):
+        payload = json.loads(self.rp.read_text(encoding="utf-8"))
+        payload["result"]["relationships"] = [
+            {"rel_id": "BAD1", "from": "N1", "to": "N2", "rel_type": "activation",
+             "direction": "A-|B", "source_ref": "S1.¶1", "origin": "reported"}
+        ]
+        self.rp.write_text(json.dumps(payload), encoding="utf-8")
+        out = self.d / "pipeline_out"
+        proc = subprocess.run([
+            sys.executable, str(SCRIPTS / "run_pipeline.py"),
+            "--mode", "build", "--result", str(self.rp),
+            "--out-dir", str(out), "--name", "kept", "--dpi", "100"
+        ], capture_output=True, text=True, timeout=50)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue((out / "kept.svg").is_file())
+        self.assertTrue((out / "kept.png").is_file())
+        self.assertIn("Structural validation returned", proc.stdout + proc.stderr)
+
+    def test_feedback_cycle_is_reported_not_deleted(self):
+        payload = {
+            "sources": [{"source_id":"S1","path":"x","kind":"text"}],
+            "evidence": [{"evidence_id":"E1","source_id":"S1","claim":"A activates B","anchor":"p1"}],
+            "uncertainty": {"inferred":[]},
+            "result": {
+                "entities": [
+                    {"entity_id":"A","label":"A","type":"protein","source_ref":"S1.p1","evidence_refs":["E1"]},
+                    {"entity_id":"B","label":"B","type":"protein","source_ref":"S1.p1","evidence_refs":["E1"]}
+                ],
+                "relationships": [
+                    {"rel_id":"R1","from":"A","to":"B","rel_type":"activation","direction":"A->B","source_ref":"S1.p1"},
+                    {"rel_id":"R2","from":"B","to":"A","rel_type":"activation","direction":"A->B","source_ref":"S1.p1"}
+                ]
+            }
+        }
+        inp=self.d/"cycle.json"; out=self.d/"cycle_audit.json"
+        inp.write_text(json.dumps(payload),encoding="utf-8")
+        proc=subprocess.run([sys.executable,str(SCRIPTS/"validate_biology.py"),str(inp),"-o",str(out)],
+                            capture_output=True,text=True,timeout=20)
+        self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
+        report=json.loads(out.read_text(encoding="utf-8"))
+        codes={x["code"] for x in report["findings"]}
+        if "GRAPH_DIAGNOSTICS_SKIPPED" in codes:
+            self.skipTest("NetworkX not installed; graph diagnostics skipped")
+        self.assertIn("FEEDBACK_CYCLES_PRESERVED", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

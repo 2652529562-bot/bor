@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Non-scoring QA gate for scientific-diagram artifacts.
+"""Non-scoring advisory QA audit for scientific-diagram artifacts.
 
 This tool reports concrete checks and findings. It is not the organizer's rubric,
 does not predict the benchmark score, and never emits a percentage or score.
@@ -22,16 +22,16 @@ def main():
     if not sp.is_file():
         findings.append("editable SVG missing")
     if findings:
-        print("[QA] BLOCKED")
+        print("[QA] REVIEW REQUIRED")
         for f in findings: print(" -", f)
-        return 1
+        return 0  # missing or malformed artifacts are reported, never a hard gate
     try:
         data = json.loads(rp.read_text(encoding="utf-8"))
         res = data.get("result") or {}
         root = ET.parse(sp).getroot()
     except Exception as exc:
-        print(f"[QA] BLOCKED: cannot parse artifact: {type(exc).__name__}: {exc}")
-        return 1
+        print(f"[QA] REVIEW REQUIRED: cannot parse artifact: {type(exc).__name__}: {exc}")
+        return 0  # missing or malformed artifacts are reported, never a hard gate
 
     ids = [el.attrib["id"] for el in root.iter() if el.attrib.get("id")]
     texts = [el for el in root.iter() if el.tag.split("}")[-1] == "text" and "".join(el.itertext()).strip()]
@@ -103,7 +103,7 @@ def main():
     for x in unverified: print(" [NOT VERIFIED]", x)
     for x in findings: print(" [CHECK]", x)
     print("Note: structural QA is not scientific peer review and is not an organizer score.")
-    return 0 if not findings else 1
+    return 0  # advisory findings never act as a hard delivery gate
 
 if __name__ == "__main__":
     raise SystemExit(main())

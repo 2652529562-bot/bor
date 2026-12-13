@@ -12,10 +12,12 @@ import platform
 import shutil
 import subprocess
 import sys
+import importlib.util
+import importlib.metadata
 from pathlib import Path
 
-PY_MODS = ("matplotlib", "numpy", "scipy", "pandas", "shapely", "pdfplumber", "pypdf", "fitz", "PIL", "openpyxl", "reportlab", "cairosvg", "lxml")
-CLI_TOOLS = ("rsvg-convert", "inkscape", "soffice", "libreoffice", "pdftoppm", "pdffonts", "pdfinfo", "fc-list", "fc-match", "mutool", "chromium", "google-chrome", "gs")
+PY_MODS = ("matplotlib", "numpy", "scipy", "pandas", "networkx", "shapely", "pdfplumber", "pypdf", "fitz", "PIL", "openpyxl", "reportlab", "cairosvg", "lxml", "rdkit", "Bio", "jsonschema", "pydantic", "torch", "graphviz", "pygraphviz", "sbgn", "libsbml", "scanpy", "anndata", "cobra", "transformers", "torch_geometric")
+CLI_TOOLS = ("dot", "neato", "sfdp", "inkscape", "soffice", "libreoffice", "pdftoppm", "pdffonts", "pdfinfo", "fc-list", "fc-match", "mutool", "chromium", "google-chrome", "gs")
 
 
 def main() -> int:
@@ -23,13 +25,22 @@ def main() -> int:
     ap.add_argument("-o", "--output", help="输出 env_report.json 路径")
     args = ap.parse_args()
 
+    # Probe import specs and distribution metadata; do not import heavyweight
+    # scientific/ML packages merely to inspect availability.
+    dist_names = {"fitz":"PyMuPDF", "PIL":"Pillow", "Bio":"biopython"}
     mods = {}
     for m in PY_MODS:
         try:
-            mod = __import__(m)
-            mods[m] = {"available": True, "version": getattr(mod, "__version__", "unknown")}
-        except ImportError:
-            mods[m] = {"available": False}
+            available = importlib.util.find_spec(m) is not None
+        except (ImportError, ValueError):
+            available = False
+        entry = {"available": available}
+        if available:
+            try:
+                entry["version"] = importlib.metadata.version(dist_names.get(m, m))
+            except importlib.metadata.PackageNotFoundError:
+                entry["version"] = "available; distribution version unknown"
+        mods[m] = entry
 
     tools = {t: shutil.which(t) for t in CLI_TOOLS}
 
@@ -52,6 +63,15 @@ def main() -> int:
                 tool_versions[name] = (proc.stdout or proc.stderr).strip().splitlines()[0][:200]
             except Exception as exc:
                 tool_versions[name] = f"version probe failed: {type(exc).__name__}: {exc}"
+
+    # Graphviz is an optional independent graph-layout cross-check, not silently
+    # substituted for the native biological renderer.
+    if tools.get("dot"):
+        try:
+            proc = subprocess.run([tools["dot"], "-V"], capture_output=True, text=True, timeout=5)
+            tool_versions["graphviz"] = (proc.stderr or proc.stdout).strip()[:200]
+        except Exception as exc:
+            tool_versions["graphviz"] = f"version probe failed: {type(exc).__name__}: {exc}"
 
     # 推荐导出链路
     if tools.get("rsvg-convert"):

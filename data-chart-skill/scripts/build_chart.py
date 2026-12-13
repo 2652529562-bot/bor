@@ -129,7 +129,8 @@ def sync_series_with_legend(series: list[dict], legend_mapping: list[dict]) -> l
 # ---------------------------------------------------------------------------
 
 def series_source_ref(s: dict, si: int) -> str:
-    return clean_str(s.get("source_ref") or s.get("series_id") or f"S{si + 1}").strip()
+    """Return only a source anchor explicitly supplied by source evidence."""
+    return clean_str(s.get("source_ref") or "").strip()
 
 
 def series_errors(s: dict) -> list:
@@ -141,15 +142,14 @@ def series_errors(s: dict) -> list:
 
 
 def series_row_refs(s: dict, n: int) -> list[str]:
-    """返回长度为 n 的行引用，缺省补 r1..rn，确保与数据点一一对应。"""
+    """Return supplied row anchors only; missing anchors remain missing."""
     refs = s.get("row_refs")
-    out = []
-    for i in range(max(0, int(n))):
-        if isinstance(refs, list) and i < len(refs) and refs[i] not in (None, ""):
-            out.append(clean_str(refs[i]).strip())
-        else:
-            out.append(f"r{i + 1}")
-    return out
+    if not isinstance(refs, list):
+        return [""] * max(0, int(n))
+    return [
+        clean_str(refs[i]).strip() if i < len(refs) and refs[i] not in (None, "") else ""
+        for i in range(max(0, int(n)))
+    ]
 
 
 def point_tag(source_ref: str, col_idx: int, row_ref: str) -> str:
@@ -166,6 +166,11 @@ def cell_tag(source_ref: str, ri: int, ci: int) -> str:
     return f"{source_ref}.r{ri + 1}.c{ci + 1}"
 
 
+def source_attr(source_ref: str, tag: str) -> str:
+    """SVG source metadata is emitted only when an explicit source anchor exists."""
+    return f' data-source="{esc(tag)}"' if source_ref else ""
+
+
 def _series_data_len(s: dict) -> int:
     for key in ("values", "raw_groups", "groups", "summaries", "points"):
         v = s.get(key)
@@ -177,46 +182,33 @@ def _series_data_len(s: dict) -> int:
 
 
 def ensure_traceability(data: dict) -> int:
-    """就地补齐 result.chart（含 multi_panel 面板）中每个 series 的
-    source_ref 与 row_refs，返回被补齐的 series 数量。"""
+    """Count series with explicit source anchors; never fabricate provenance."""
     res = data.get("result") or {}
     if not isinstance(res, dict):
         return 0
     chart = res.get("chart") or {}
     count = 0
 
-    def enrich(series_list):
+    def inspect(series_list):
         nonlocal count
-        for si, s in enumerate(series_list or []):
+        for s in series_list or []:
             if not isinstance(s, dict):
                 continue
             n = _series_data_len(s)
-            s["source_ref"] = series_source_ref(s, si)
             refs = s.get("row_refs")
-            new_refs = []
-            for i in range(n):
-                if isinstance(refs, list) and i < len(refs) and refs[i] not in (None, ""):
-                    new_refs.append(clean_str(refs[i]).strip())
-                else:
-                    new_refs.append(f"r{i + 1}")
-            s["row_refs"] = new_refs
-            count += 1
+            if s.get("source_ref") and isinstance(refs, list) and len(refs) == n and all(
+                isinstance(x, str) and x.strip() for x in refs
+            ):
+                count += 1
 
     if isinstance(chart, dict):
-        enrich(chart.get("series"))
+        inspect(chart.get("series"))
         for panel in chart.get("panels") or []:
             if isinstance(panel, dict):
-                enrich(panel.get("series"))
+                inspect(panel.get("series"))
     return count
 
 
-def write_back_result(result_path: str, data: dict) -> bool:
-    try:
-        Path(result_path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        return True
-    except OSError as e:
-        print(f"[WARN] 回写 result.json 失败: {e}")
-        return False
 
 
 # ---------------------------------------------------------------------------
@@ -277,9 +269,9 @@ def _summary_from_dict(d) -> dict | None:
     med = float(d["median"])
     q3 = float(d["q3"])
     mx = float(d["max"])
-    # 优雅纠偏：保证 min<=q1<=median<=q3<=max，避免坏数据破坏坐标轴
-    q1 = min(max(q1, mn), med)
-    q3 = max(min(q3, mx), med)
+    # Never rewrite reported summary statistics to make an invalid record drawable.
+    if not (mn <= q1 <= med <= q3 <= mx):
+        return None
     iqr = q3 - q1
     whisker_lo = max(mn, q1 - 1.5 * iqr)
     whisker_hi = min(mx, q3 + 1.5 * iqr)
@@ -429,14 +421,15 @@ def _draw_heatmap_mpl(ax, chart: dict, gid_map: dict[str, str]) -> None:
         norm = TwoSlopeNorm(vmin=vmin, vcenter=0.0, vmax=vmax)
     else:
         norm = Normalize(vmin=vmin, vmax=vmax)
-    src = clean_str(chart.get("source_ref") or "matrix").strip()
+    src = clean_str(chart.get("source_ref") or "").strip()
     annotate = bool(chart.get("show_values", True))
 
     for ri, ci, fv in cells:
         rgba = cmap(norm(fv))
         rect = Rectangle((ci, ri), 1.0, 1.0, facecolor=rgba, edgecolor="#ffffff", linewidth=0.6)
         ax.add_patch(rect)
-        rect.set_gid(_gid_for(cell_tag(src, ri, ci), gid_map))
+        if src:
+            rect.set_gid(_gid_for(cell_tag(src, ri, ci), gid_map))
         if annotate:
             lum = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2]
             tc = "#0f172a" if lum > 0.6 else "#ffffff"
@@ -498,7 +491,7 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
     categories = None
     if ctype != "scatter":
         categories = [clean_str(c) for c in (xax.get("categories") or [])]
-        if ctype == "box":
+        if ctype in ("box", "violin"):
             maxlen = max((len(_resolve_box_summaries(s)) for s in series), default=0)
         else:
             maxlen = max((len(s.get("values") or []) for s in series), default=0)
@@ -506,7 +499,13 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
             categories = [str(i + 1) for i in range(maxlen)]
 
     n_cat = len(categories or [])
-    default_palette = ["#3a6ea5", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b"]
+    _PALETTES = {
+        "okabe_ito": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#332288"],
+        "nature":    ["#3C5488", "#E64B35", "#00A087", "#4DBBD5", "#F39B7F", "#8491B4", "#91D1C2"],
+        "science":   ["#3B4992", "#EE0000", "#008B45", "#631879", "#008280", "#BB0021", "#5F559B"],
+    }
+    pal_name = clean_str(chart.get("palette") or "okabe_ito").strip().lower()
+    default_palette = _PALETTES.get(pal_name, _PALETTES["okabe_ito"])
     all_y_vals: list[float] = []
 
     if ctype == "barh":
@@ -538,7 +537,8 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
                     zorder=3,
                 )
                 for b, (i, fv, _ev) in zip(bars, items):
-                    b.set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
+                    if src and i < len(rows) and rows[i]:
+                        b.set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
                     if show_values:
                         ax.text(
                             b.get_width() + (max(all_y_vals or [1.0]) * 0.015),
@@ -567,9 +567,13 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
             rows = series_row_refs(s, len(vals))
             heights = []
             bottoms = []
+            positions = []
             items = []
-            for i in range(n_cat):
-                v = float(vals[i]) if i < len(vals) and is_valid_num(vals[i]) else 0.0
+            for i in range(min(n_cat, len(vals))):
+                if not is_valid_num(vals[i]):
+                    continue
+                v = float(vals[i])
+                positions.append(i)
                 heights.append(v)
                 if v >= 0:
                     bottoms.append(pos_bottom[i])
@@ -579,11 +583,15 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
                     neg_bottom[i] += v
                 all_y_vals.extend([pos_bottom[i], neg_bottom[i]])
                 items.append((i, v))
-            bars = ax.bar(x_indices, heights, bottom=bottoms, width=0.56, color=color,
+            bars = ax.bar(positions, heights, bottom=bottoms, width=0.56, color=color,
                           edgecolor="#ffffff", linewidth=0.6, label=lbl, zorder=3)
-            for b, (i, _v) in zip(bars, items):
-                if i < len(rows):
-                    b.set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
+            for bar, (i, v_val) in zip(bars, items):
+                if src and i < len(rows) and rows[i]:
+                    bar.set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
+                if show_values and abs(v_val) > 0:
+                    cy = bar.get_y() + bar.get_height() / 2.0
+                    ax.text(bar.get_x() + bar.get_width() / 2.0, cy, fmt(v_val),
+                            ha="center", va="center", fontsize=8.5, fontweight="semibold", color="#ffffff", zorder=5)
         ax.set_xticks(x_indices)
         ax.set_xticklabels(categories)
         ax.yaxis.grid(True, zorder=0)
@@ -617,7 +625,8 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
                     zorder=3,
                 )
                 for b, (i, fv, ev) in zip(bars, items):
-                    b.set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
+                    if src and i < len(rows) and rows[i]:
+                        b.set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
                     if show_values:
                         y_top = (fv + ev) if fv >= 0 else fv
                         ax.text(
@@ -667,15 +676,29 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
                 se = [it[2] for it in seg]
                 if len(sx) >= 2:
                     ax.plot(sx, sy, color=color, linewidth=2.0, zorder=3)
-                if any(e > 0 for e in se):
-                    ax.errorbar(sx, sy, yerr=se, fmt="none", ecolor=color,
-                                elinewidth=1.1, capsize=3, zorder=3)
+                use_band = bool(s.get("band") or chart.get("error_style") == "band")
+                ci_lo = s.get("ci_low") if isinstance(s.get("ci_low"), list) else None
+                ci_hi = s.get("ci_high") if isinstance(s.get("ci_high"), list) else None
+                if ci_lo and ci_hi and len(ci_lo) >= len(sx) and len(ci_hi) >= len(sx):
+                    lo_v = [float(ci_lo[it[0]]) for it in seg]
+                    hi_v = [float(ci_hi[it[0]]) for it in seg]
+                    ax.fill_between(sx, lo_v, hi_v, color=color, alpha=0.16, linewidth=0, zorder=2)
+                    all_y_vals.extend(lo_v + hi_v)
+                elif any(e > 0 for e in se):
+                    if use_band and len(sx) >= 2:
+                        lo_v = [y - e for y, e in zip(sy, se)]
+                        hi_v = [y + e for y, e in zip(sy, se)]
+                        ax.fill_between(sx, lo_v, hi_v, color=color, alpha=0.16, linewidth=0, zorder=2)
+                    else:
+                        ax.errorbar(sx, sy, yerr=se, fmt="none", ecolor=color,
+                                    elinewidth=1.1, capsize=3, zorder=3)
                 for it in seg:
                     i, fv, _ev = it
                     p = ax.plot([i], [fv], marker=marker, markersize=5.5, linestyle="none",
                                 color=color, markeredgecolor="#ffffff", markeredgewidth=0.5,
                                 label=lbl if first else None, zorder=4)
-                    p[0].set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
+                    if src and i < len(rows) and rows[i]:
+                        p[0].set_gid(_gid_for(point_tag(src, i, rows[i]), gid_map))
                     first = False
         ax.set_xticks(x_indices)
         ax.set_xticklabels(categories)
@@ -695,8 +718,25 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
                     p = ax.plot([px], [py], marker=marker, markersize=6.5, linestyle="none",
                                 color=color, markeredgecolor="#ffffff", markeredgewidth=0.5,
                                 label=lbl if idx == 0 else None, zorder=3)
-                    p[0].set_gid(_gid_for(scatter_tag(src, idx, rows[idx]), gid_map))
+                    if src and idx < len(rows) and rows[idx]:
+                        p[0].set_gid(_gid_for(scatter_tag(src, idx, rows[idx]), gid_map))
                     all_y_vals.append(py)
+                if (s.get("trendline") or chart.get("trendline")) and len(pts) >= 3:
+                    try:
+                        import numpy as np
+                        from scipy.stats import linregress
+                        xs_arr = np.array([pt[0] for pt in pts], dtype=float)
+                        ys_arr = np.array([pt[1] for pt in pts], dtype=float)
+                        res_lr = linregress(xs_arr, ys_arr)
+                        x_fit = np.linspace(xs_arr.min(), xs_arr.max(), 80)
+                        y_fit = res_lr.slope * x_fit + res_lr.intercept
+                        ax.plot(x_fit, y_fit, color=color, linestyle="--", linewidth=1.6, alpha=0.85, zorder=2)
+                        r2 = res_lr.rvalue ** 2
+                        p_str = f"p={res_lr.pvalue:.2e}" if res_lr.pvalue < 0.001 else f"p={res_lr.pvalue:.3f}"
+                        ax.text(0.03, 0.95 - si * 0.08, f"{lbl}: $R^2$={r2:.3f}, {p_str}",
+                                transform=ax.transAxes, fontsize=8.5, color=color, fontweight="semibold", va="top")
+                    except Exception:
+                        pass
             else:
                 _empty_legend_handle(ax, color, lbl)
         ax.grid(True, zorder=0)
@@ -748,6 +788,54 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
         ax.set_xticks(x_indices)
         ax.set_xticklabels(categories)
         ax.yaxis.grid(True, zorder=0)
+    elif ctype == "violin":
+        import numpy as np
+        rng = np.random.default_rng(42)
+        n_s = len(series)
+        box_w = 0.62 / max(1, n_s)
+        x_indices = list(range(n_cat))
+        for si, s in enumerate(series):
+            color = clean_str(s.get("color") or default_palette[si % len(default_palette)])
+            lbl = clean_str(s.get("label") or s.get("series_id") or f"S{si + 1}")
+            raw_list = s.get("raw_groups") or s.get("groups") or []
+            summaries = _resolve_box_summaries(s)
+            src = series_source_ref(s, si)
+            rows = series_row_refs(s, max(len(raw_list), len(summaries)))
+            first = True
+            drew = False
+            for gi in range(max(len(raw_list), len(summaries))):
+                cx = gi - 0.31 + (si + 0.5) * box_w
+                raw_vals = [float(v) for v in raw_list[gi] if is_valid_num(v)] if gi < len(raw_list) and isinstance(raw_list[gi], list) else []
+                sm = summaries[gi] if gi < len(summaries) else None
+                tag = point_tag(src, gi, rows[gi]) if gi < len(rows) else ""
+                if len(raw_vals) >= 3:
+                    vp = ax.violinplot([raw_vals], positions=[cx], widths=box_w * 0.85, showmeans=False, showmedians=False, showextrema=False)
+                    for body in vp["bodies"]:
+                        body.set_facecolor(color)
+                        body.set_edgecolor(color)
+                        body.set_alpha(0.28)
+                        body.set_linewidth(1.1)
+                        if src and gi < len(rows) and rows[gi]:
+                            body.set_gid(_gid_for(tag, gid_map))
+                    jitter = rng.uniform(-box_w * 0.16, box_w * 0.16, size=len(raw_vals))
+                    ax.scatter([cx + j for j in jitter], raw_vals, s=16, color=color, alpha=0.65, edgecolors="#ffffff", linewidths=0.4, zorder=4)
+                if sm:
+                    q1, q3, med = sm["q1"], sm["q3"], sm["median"]
+                    ibw = box_w * 0.24
+                    rect = Rectangle((cx - ibw / 2, q1), ibw, max(1e-9, q3 - q1), facecolor=color, alpha=0.55,
+                                     edgecolor="#0f172a", linewidth=0.9, label=lbl if first else None, zorder=5)
+                    ax.add_patch(rect)
+                    if src and gi < len(rows) and rows[gi]:
+                        rect.set_gid(_gid_for(tag, gid_map))
+                    ax.plot([cx - ibw / 2, cx + ibw / 2], [med, med], color="#ffffff", linewidth=1.8, zorder=6)
+                    all_y_vals.extend([sm["min"], sm["max"], q1, q3, med])
+                    first = False
+                    drew = True
+            if not drew:
+                _empty_legend_handle(ax, color, lbl)
+        ax.set_xticks(x_indices)
+        ax.set_xticklabels(categories)
+        ax.yaxis.grid(True, zorder=0)
     else:
         raise ValueError(f"不支持的 chart_type: {ctype}")
 
@@ -789,7 +877,7 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
             c1, c2 = int(ann.get("from_idx", 0)), int(ann.get("to_idx", 0))
             lbl = clean_str(ann.get("label") or "").strip()
             if 0 <= c1 < len(categories) and 0 <= c2 < len(categories) and lbl:
-                y_b = top_y + span * (0.14 + a_idx * 0.11)
+                y_b = top_y + span * ((0.18 if show_values else 0.12) + a_idx * 0.12)
                 ax.plot([c1, c1, c2, c2], [y_b - span * 0.02, y_b, y_b, y_b - span * 0.02],
                         color="#0f172a", linewidth=1.1, zorder=4)
                 ax.text((c1 + c2) / 2.0, y_b + span * 0.012, lbl, ha="center", va="bottom",
@@ -807,14 +895,15 @@ def _render_axes_mpl(ax, chart: dict, gid_map: dict[str, str], lm: list[dict] = 
     panel_title = clean_str(chart.get("title") or "").strip()
     handles, labels = ax.get_legend_handles_labels()
     if panel_title and handles:
-        ax.set_title(panel_title, loc="left", fontsize=11, fontweight="bold", color="#0f172a", pad=12)
+        ax.set_title(panel_title, loc="left", fontsize=11, fontweight="bold", color="#0f172a", pad=24)
         ncol = min(len(handles), 3)
         ax.legend(
             handles, labels,
-            loc="lower right",
-            bbox_to_anchor=(1.0, 1.01),
+            loc="lower left",
+            bbox_to_anchor=(0.0, 1.005),
             ncol=ncol,
             frameon=False,
+            fontsize=9,
         )
     elif panel_title:
         ax.set_title(panel_title, loc="left", fontsize=11, fontweight="bold", color="#0f172a", pad=10)
@@ -839,7 +928,7 @@ def _mpl_figsize_for(chart: dict, ctype: str) -> tuple[float, float]:
     return 8.2, fig_h
 
 
-def _build_multi_mpl(chart: dict, title: str, gid_map: dict[str, str]) -> str:
+def _build_multi_mpl(chart: dict, title: str, gid_map: dict[str, str], png_out: Path | None = None, pdf_out: Path | None = None, dpi: int = 300) -> str:
     import matplotlib.pyplot as plt
 
     panels = chart.get("panels") or []
@@ -850,8 +939,8 @@ def _build_multi_mpl(chart: dict, title: str, gid_map: dict[str, str]) -> str:
     nrows = _as_int(chart.get("nrows"), 0) or max(1, math.ceil(n / ncols))
     sharex = bool(chart.get("share_x") or chart.get("sharex"))
     sharey = bool(chart.get("share_y") or chart.get("sharey"))
-    fig_w = max(8.2, ncols * 4.4)
-    fig_h = max(5.0, nrows * 3.8)
+    fig_w = max(8.6, ncols * 4.6)
+    fig_h = max(5.4, nrows * 4.2)
     fig, axes = plt.subplots(nrows, ncols, figsize=(fig_w, fig_h), dpi=150,
                              sharex=sharex, sharey=sharey, squeeze=False)
     fig.patch.set_facecolor("#ffffff")
@@ -868,6 +957,12 @@ def _build_multi_mpl(chart: dict, title: str, gid_map: dict[str, str]) -> str:
             continue
         try:
             _render_axes_mpl(ax, panel, gid_map, lm)
+            plbl = clean_str(panel.get("panel_label") or chr(65 + i)).strip()
+            if plbl:
+                has_handles = bool(ax.get_legend_handles_labels()[0])
+                has_ptitle = bool(clean_str(panel.get("title") or "").strip())
+                py = 1.135 if (has_handles and has_ptitle) else 1.06
+                ax.text(-0.10, py, plbl, transform=ax.transAxes, fontsize=13, fontweight="bold", color="#0f172a", va="bottom", ha="right")
         except ValueError as e:
             ax.text(0.5, 0.5, f"面板 {i + 1} 数据无效", transform=ax.transAxes,
                     ha="center", va="center", fontsize=11, color="#94a3b8")
@@ -875,14 +970,20 @@ def _build_multi_mpl(chart: dict, title: str, gid_map: dict[str, str]) -> str:
         ax.set_visible(False)
     if title:
         fig.suptitle(title, fontsize=13, fontweight="bold", color="#0f172a", y=0.98)
-    fig.tight_layout(rect=[0, 0, 1, 0.93 if title else 0.97])
+    fig.tight_layout(rect=[0, 0, 1, 0.93 if title else 0.97], h_pad=1.8, w_pad=1.6)
     buf = io.StringIO()
     fig.savefig(buf, format="svg", bbox_inches="tight")
+    if png_out:
+        png_out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(str(png_out), format="png", dpi=dpi, bbox_inches="tight")
+    if pdf_out:
+        pdf_out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(str(pdf_out), format="pdf", bbox_inches="tight")
     plt.close(fig)
     return _inject_data_sources(clean_str(buf.getvalue()), gid_map)
 
 
-def build_chart_matplotlib(data: dict) -> str:
+def build_chart_matplotlib(data: dict, png_out: Path | None = None, pdf_out: Path | None = None, dpi: int = 300) -> str:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -915,7 +1016,7 @@ def build_chart_matplotlib(data: dict) -> str:
     gid_map: dict[str, str] = {}
 
     if ctype == "multi_panel":
-        return _build_multi_mpl(chart, title, gid_map)
+        return _build_multi_mpl(chart, title, gid_map, png_out=png_out, pdf_out=pdf_out, dpi=dpi)
 
     fig_w, fig_h = _mpl_figsize_for(chart, ctype)
     fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=150)
@@ -930,6 +1031,12 @@ def build_chart_matplotlib(data: dict) -> str:
 
     buf = io.StringIO()
     fig.savefig(buf, format="svg", bbox_inches="tight")
+    if png_out:
+        png_out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(str(png_out), format="png", dpi=dpi, bbox_inches="tight")
+    if pdf_out:
+        pdf_out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(str(pdf_out), format="pdf", bbox_inches="tight")
     plt.close(fig)
     return _inject_data_sources(clean_str(buf.getvalue()), gid_map)
 
@@ -1039,7 +1146,7 @@ def _stdlib_heatmap(chart: dict) -> tuple[list[str], int]:
     H = mt + plot_h + mb
 
     parts = [f'<rect x="{ml}" y="{mt}" width="{plot_w:.1f}" height="{plot_h:.1f}" fill="#fdfdfd" stroke="#cbd5e1" stroke-width="1"/>']
-    src = clean_str(chart.get("source_ref") or "matrix").strip()
+    src = clean_str(chart.get("source_ref") or "").strip()
     annotate = bool(chart.get("show_values", True))
     for ri, ci, fv in cells:
         t = (fv - vmin) / (vmax - vmin) if vmax > vmin else 0.5
@@ -1049,7 +1156,7 @@ def _stdlib_heatmap(chart: dict) -> tuple[list[str], int]:
         y = mt + ri * cell
         parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{cell:.1f}" height="{cell:.1f}" '
-            f'fill="{color}" stroke="#ffffff" stroke-width="1" data-source="{esc(cell_tag(src, ri, ci))}"/>'
+            f'fill="{color}" stroke="#ffffff" stroke-width="1" {source_attr(src, cell_tag(src, ri, ci))}/>'
         )
         if annotate:
             lum = 0.299 * r / 255.0 + 0.587 * g / 255.0 + 0.114 * b / 255.0
@@ -1147,7 +1254,7 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
     categories = None
     if ctype != "scatter":
         categories = xax.get("categories") or []
-        if ctype == "box":
+        if ctype in ("box", "violin"):
             maxlen = max((len(_resolve_box_summaries(s)) for s in series), default=0)
         else:
             maxlen = max((len(s.get("values") or []) for s in series), default=0)
@@ -1213,7 +1320,7 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
                 y0 = MT + i * cat_h + cat_h * 0.14 + si * bar_h
                 x0 = xpos_v(fv)
                 tag = point_tag(src, i, rows[i])
-                parts.append(f'<rect x="{min(x0, base_x):.1f}" y="{y0:.1f}" width="{abs(x0 - base_x):.1f}" height="{bar_h:.1f}" fill="{esc(color)}" stroke="none" data-source="{esc(tag)}"/>')
+                parts.append(f'<rect x="{min(x0, base_x):.1f}" y="{y0:.1f}" width="{abs(x0 - base_x):.1f}" height="{bar_h:.1f}" fill="{esc(color)}" stroke="none" {source_attr(src, tag)}/>')
                 if show_values:
                     parts.append(f'<text x="{max(x0, base_x) + 4:.1f}" y="{y0 + bar_h / 2 + 4:.1f}" font-size="11" fill="#334155">{fmt(fv)}</text>')
         parts.append("</g>")
@@ -1293,7 +1400,7 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
                         y_top, y_bot = ypos(neg_acc[i]), ypos(neg_acc[i] + fv)
                         neg_acc[i] += fv
                     tag = point_tag(src, i, rows[i])
-                    parts.append(f'<rect x="{x0:.1f}" y="{min(y_top, y_bot):.1f}" width="{bar_w:.1f}" height="{abs(y_bot - y_top):.1f}" fill="{esc(color)}" stroke="#ffffff" stroke-width="0.6" data-source="{esc(tag)}"/>')
+                    parts.append(f'<rect x="{x0:.1f}" y="{min(y_top, y_bot):.1f}" width="{bar_w:.1f}" height="{abs(y_bot - y_top):.1f}" fill="{esc(color)}" stroke="#ffffff" stroke-width="0.6" {source_attr(src, tag)}/>')
         else:
             for si, s in enumerate(series):
                 color = s.get("color") or "#3a6ea5"
@@ -1313,7 +1420,7 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
                         cx = x0 + bar_w / 2.0
                         y0 = ypos(fv)
                         tag = point_tag(src, i, rows[i])
-                        parts.append(f'<rect x="{x0:.1f}" y="{min(y0, base_y):.1f}" width="{bar_w:.1f}" height="{abs(base_y - y0):.1f}" fill="{esc(color)}" stroke="none" data-source="{esc(tag)}"/>')
+                        parts.append(f'<rect x="{x0:.1f}" y="{min(y0, base_y):.1f}" width="{bar_w:.1f}" height="{abs(base_y - y0):.1f}" fill="{esc(color)}" stroke="none" {source_attr(src, tag)}/>')
                         top_y = min(y0, base_y)
                         if i < len(errs) and is_valid_num(errs[i]) and float(errs[i]) > 0:
                             e = abs(float(errs[i]))
@@ -1349,14 +1456,14 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
                             parts.append(f'<line x1="{px_x - 3.5:.1f}" y1="{ye_top:.1f}" x2="{px_x + 3.5:.1f}" y2="{ye_top:.1f}" stroke="{esc(color)}" stroke-width="1.2"/>')
                             parts.append(f'<line x1="{px_x - 3.5:.1f}" y1="{ye_bot:.1f}" x2="{px_x + 3.5:.1f}" y2="{ye_bot:.1f}" stroke="{esc(color)}" stroke-width="1.2"/>')
                         tag = point_tag(src, i, rows[i])
-                        parts.append(_marker(px_x, px_y, shape, color, 4, f'data-source="{esc(tag)}"'))
+                        parts.append(_marker(px_x, px_y, shape, color, 4, f'{source_attr(src, tag)}'))
                 elif ctype == "scatter":
                     pts = s.get("points") or []
                     rows = series_row_refs(s, len(pts))
                     for idx, pt in enumerate(pts):
                         if len(pt) >= 2 and is_valid_num(pt[0]) and is_valid_num(pt[1]):
                             tag = scatter_tag(src, idx, rows[idx])
-                            parts.append(_marker(xpos(float(pt[0])), ypos(float(pt[1])), shape, color, 4.5, f'data-source="{esc(tag)}"'))
+                            parts.append(_marker(xpos(float(pt[0])), ypos(float(pt[1])), shape, color, 4.5, f'{source_attr(src, tag)}'))
                 elif ctype == "box":
                     summaries = _resolve_box_summaries(s)
                     rows = series_row_refs(s, len(summaries))
@@ -1370,8 +1477,8 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
                         y_med = ypos(sm["median"])
                         y_wlo, y_whi = ypos(sm["whisker_lo"]), ypos(sm["whisker_hi"])
                         tag = point_tag(src, gi, rows[gi])
-                        parts.append(f'<rect x="{cx - half:.1f}" y="{min(y_q1, y_q3):.1f}" width="{box_w:.1f}" height="{abs(y_q3 - y_q1):.1f}" fill="#f8fafc" stroke="{esc(color)}" stroke-width="1.3" data-source="{esc(tag)}"/>')
-                        parts.append(f'<line x1="{cx - half:.1f}" y1="{y_med:.1f}" x2="{cx + half:.1f}" y2="{y_med:.1f}" stroke="{esc(color)}" stroke-width="2" data-source="{esc(tag)}"/>')
+                        parts.append(f'<rect x="{cx - half:.1f}" y="{min(y_q1, y_q3):.1f}" width="{box_w:.1f}" height="{abs(y_q3 - y_q1):.1f}" fill="#f8fafc" stroke="{esc(color)}" stroke-width="1.3" {source_attr(src, tag)}/>')
+                        parts.append(f'<line x1="{cx - half:.1f}" y1="{y_med:.1f}" x2="{cx + half:.1f}" y2="{y_med:.1f}" stroke="{esc(color)}" stroke-width="2" {source_attr(src, tag)}/>')
                         parts.append(f'<line x1="{cx:.1f}" y1="{y_q3:.1f}" x2="{cx:.1f}" y2="{y_whi:.1f}" stroke="{esc(color)}" stroke-width="1.1"/>')
                         parts.append(f'<line x1="{cx:.1f}" y1="{y_q1:.1f}" x2="{cx:.1f}" y2="{y_wlo:.1f}" stroke="{esc(color)}" stroke-width="1.1"/>')
                         cap = half * 0.6
@@ -1379,7 +1486,7 @@ def _stdlib_panel(chart: dict, lm: list[dict] = ()) -> tuple[list[str], int]:
                         parts.append(f'<line x1="{cx - cap:.1f}" y1="{y_wlo:.1f}" x2="{cx + cap:.1f}" y2="{y_wlo:.1f}" stroke="{esc(color)}" stroke-width="1.1"/>')
                         for o in (sm.get("outliers") or []):
                             if is_valid_num(o):
-                                parts.append(f'<circle cx="{cx:.1f}" cy="{ypos(float(o)):.1f}" r="3.5" fill="{esc(color)}" stroke="#ffffff" stroke-width="0.4" data-source="{esc(tag)}"/>')
+                                parts.append(f'<circle cx="{cx:.1f}" cy="{ypos(float(o)):.1f}" r="3.5" fill="{esc(color)}" stroke="#ffffff" stroke-width="0.4" {source_attr(src, tag)}/>')
         parts.append("</g>")
 
         if annotations and categories:
@@ -1475,12 +1582,12 @@ def build_chart_stdlib(data: dict) -> str:
 # 引擎选择 / 入口
 # ---------------------------------------------------------------------------
 
-def build_chart_svg(data: dict, engine: str = "auto") -> tuple[str, str]:
+def build_chart_svg(data: dict, engine: str = "auto", png_out: Path | None = None, pdf_out: Path | None = None, dpi: int = 300) -> tuple[str, str]:
     if engine == "stdlib":
         return build_chart_stdlib(data), "stdlib"
     try:
         import matplotlib  # noqa: F401
-        return build_chart_matplotlib(data), "matplotlib"
+        return build_chart_matplotlib(data, png_out=png_out, pdf_out=pdf_out, dpi=dpi), "matplotlib"
     except ImportError:
         if engine == "matplotlib":
             raise
@@ -1492,6 +1599,9 @@ def main() -> int:
     ap.add_argument("--result", required=True, help="result.json 路径")
     ap.add_argument("-o", "--output", required=True, help="输出 SVG 路径")
     ap.add_argument("--engine", choices=["auto", "matplotlib", "stdlib"], default="auto", help="渲染引擎")
+    ap.add_argument("--png", help="可选：matplotlib 同步直接导出高分 PNG")
+    ap.add_argument("--pdf", help="可选：matplotlib 同步直接导出矢量 PDF")
+    ap.add_argument("--dpi", type=int, default=300, help="PNG 导出 DPI（默认 300）")
     args = ap.parse_args()
 
     rp = Path(args.result)
@@ -1513,18 +1623,18 @@ def main() -> int:
         print("[FAIL] result.json 无 result.chart（图表类需 chart 对象）")
         return 1
 
-    # 源数据溯源：补齐并回写 source_ref / row_refs
+    # Provenance is never fabricated. Count complete, explicit anchors for diagnostics only.
     try:
-        enriched = ensure_traceability(data)
-        if enriched:
-            written = write_back_result(args.result, data)
-            if written:
-                print(f"[TRACE] 已确保 {enriched} 个 series 的 source_ref/row_refs 并回写 result.json")
-    except Exception as e:  # 溯源失败不阻断出图
-        print(f"[WARN] 溯源回写失败: {e}")
+        traced = ensure_traceability(data)
+        if traced:
+            print(f"[TRACE] {traced} 个 series 含完整显式来源锚点")
+    except Exception as e:
+        print(f"[WARN] 来源锚点检查失败（不阻断出图）: {e}")
 
     try:
-        svg, used_engine = build_chart_svg(data, engine=args.engine)
+        png_p = Path(args.png) if args.png else None
+        pdf_p = Path(args.pdf) if args.pdf else None
+        svg, used_engine = build_chart_svg(data, engine=args.engine, png_out=png_p, pdf_out=pdf_p, dpi=args.dpi)
     except Exception as e:
         print(f"[FAIL] 图表构建失败: {e}")
         return 1

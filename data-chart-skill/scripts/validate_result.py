@@ -35,7 +35,7 @@ import re
 import sys
 from pathlib import Path
 
-SUPPORTED_CHART_TYPES = {"bar", "barh", "stacked_bar", "line", "scatter", "box", "heatmap", "multi_panel"}
+SUPPORTED_CHART_TYPES = {"bar", "barh", "stacked_bar", "line", "scatter", "box", "violin", "heatmap", "multi_panel"}
 ERROR_KEYS = ("errors", "errors_sd", "errors_sem", "sd", "sem")
 
 # ⑦ 占位/乱码
@@ -660,7 +660,7 @@ def validate_chart_object(chart, legend_mapping, registry, errors, warnings, pat
         data_len = len(data)
         validate_traceability(s, data_len, errors, warnings, path, si)
         validate_error_fields(s, data_len, errors, warnings, path, si)
-        if ctype == "box":
+        if ctype in ("box", "violin"):
             validate_box(s, data, errors, warnings, path, si)
         else:
             compare_series(s, ctype, data, registry, errors, warnings, path, si)

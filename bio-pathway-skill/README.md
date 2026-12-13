@@ -1,35 +1,67 @@
-# bio-pathway Skill (v2 — Biological Mechanism & Pathway)
+# Biological Mechanism & Pathway Diagram Skill v15.0.0
 
-Source-grounded biological mechanism & signaling pathway drawing workflow with **subcellular compartment primitives**, **gene/protein nomenclature**, **data-driven visual encoding**, **source-preserving SVG editing**, and **verified SVG/PNG/PDF export**.
+An evidence-constrained workflow for biological mechanisms and signaling pathways. The package
+separates scientific interpretation from deterministic rendering and makes biological QA
+advisory rather than a delivery hard gate.
 
-## Package Contents
+## Main changes in v15.0.0
 
-- `SKILL.md` — concise execution workflow, nomenclature rules, and data-encoding conventions.
-- `references/` — `output-schema.md`, `scientific-relation-grammar.md`, `source-preservation.md`, `quality-checklist.md`, `scoring-rubric.md`, `exception-handling.md`.
-- `templates/diagram-spec.md` — minimal `result.json` specification.
-- `assets/example/example.md` — minimal reproducible example (illustrative only; not a formal test case).
-- `scripts/extract_sources.py` — extracts PDF anchored paragraphs, cropped figure PNGs, figure vector topology JSON (`fig_*_topology.json`), and CSV/TSV/XLSX/JSON tables.
-- `scripts/build_svg.py` — renders layered, editable vector SVG (`left_to_right` & `top_to_bottom` Sugiyama + Shapely routing, phospholipid bilayer, nuclear double envelope, TSS promoter arrows, RNA/drug/metabolite/phenotype primitives, gene italics, PTM badges, data-driven `fill`/`size_scale`/`stroke_width`, and `origin="inferred"` dashed uncertainty styling).
-- `scripts/edit_svg.py` — `lxml` source-preserving SVG editor (supports IDs, spatial `<text>`-to-shape fallback for external Illustrator/Inkscape/BioRender SVGs, and inline CSS `style` attributes).
-- `scripts/export_diagram.py` — exports SVG to 300 DPI PNG and vector PDF via Chromium / LibreOffice + `pdftoppm` and audits font/color/text editability.
-- `scripts/validate_result.py` — validates schema, direction grammar, `source_ref` traceability, gene/protein nomenclature, and file existence (`--check-files`).
-- `scripts/run_pipeline.py` — 1-command orchestrator for build/chart/edit + export + validate.
-- `scripts/svg_inventory.py` & `scripts/self_audit.py` — SVG layer/ID diffing and non-gating QA audit.
-- `tests/test_toolchain.py` — synthetic regression & red-team unit tests.
+- Atomic evidence ledger and `evidence_refs` guidance: a source locator alone is not treated as
+  proof that a particular edge is supported.
+- Biological semantic audit for context loss, unsupported relation directions, duplicate edges,
+  isolated entities, inference registration, and feedback cycles.
+- SBGN-inspired SVG class annotations (`data-sbgn-class`) with an explicit limitation: this is
+  not a standards-compliant SBGN-ML exporter.
+- Corrected visual distinction between inhibitory regulation and biochemical process arcs.
+- Build-first pipeline; structural and biological QA run after artifact generation and do not
+  suppress already-created deliverables.
+- Lightweight environment probing for scientific libraries and Graphviz tools.
+- Capability-based model-role guidance; no model/API is assumed to be installed or used.
+- Removed unsupported official-score claims and forced self-rating thresholds.
 
-## Requirements & Quick Start
+## Quick start
 
-- **Python 3.10+** (standard library works; `shapely` and `lxml` recommended for obstacle-aware routing and comment-preserving SVG edits; `pdfplumber`/`pypdf`/`openpyxl`/`matplotlib`/`Pillow` for source extraction & charts) + `libreoffice`/`pdftoppm` or `chromium` for PNG/PDF export.
-- **Run 1-command build + export + validate**:
-  ```bash
-  python scripts/run_pipeline.py --mode build --result result.json --out-dir out/ --name figure
-  ```
-- **Run unit tests**:
-  ```bash
-  python -m unittest discover -s tests -v
-  ```
+```bash
+python scripts/inspect_env.py -o work/env_report.json
+python scripts/run_pipeline.py --mode build --result result.json --out-dir out --name pathway
+python scripts/validate_biology.py result.json -o out/pathway.biology_audit.json
+```
 
-## Known Limitations
+Existing SVG edit:
 
-- Freehand irregular organelle illustrations (e.g., cristae of mitochondria) are represented via parameterized compartments (`containment`) and typed biological primitives rather than bitmap art.
-- Spatial fallback in `edit_svg.py` requires `<text>` elements; external SVGs whose text has been converted to `<path>` outlines cannot be text-edited via DOM.
+```bash
+python scripts/run_pipeline.py --mode edit --svg input.svg --out-dir out --name edited -- \
+  --rename-node "Old=New"
+```
+
+Run regression tests:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Runtime capabilities discovered for the current build session
+
+- Python 3.13.5
+- NetworkX 3.6.1; Shapely 2.1.2; NumPy 2.3.5; SciPy 1.17.0
+- Matplotlib 3.10.8; Pandas 2.2.3
+- RDKit 2025.09.4; Biopython 1.86
+- lxml 6.1.1; CairoSVG 2.8.2; PyMuPDF 1.26.7; Pillow 12.3.0
+- jsonschema 4.26.0; Pydantic 2.13.5; PyGraphviz 1.14; Graphviz CLI 2.42.4; PyTorch 2.10.0+cpu
+- Inkscape, `dot`, `neato`, `sfdp`, `pdftoppm`, `pdffonts`, Chromium and LibreOffice are present.
+
+Not installed in this session: `sbgn`/`libsbml`, Scanpy, AnnData, COBRApy, Transformers, and PyTorch Geometric. These are observations from the current execution environment, not promises about every deployment.
+The package uses the existing native SVG renderer by default. Graphviz is an optional comparison
+tool, not an automatically substituted rendering backend.
+
+## Known limitations
+
+- No dedicated SBGN-ML or SBML exporter is included; SBGN class metadata is a semantic aid only.
+- The biological audit flags review questions; it cannot decide whether a paper's mechanism is
+  scientifically true.
+- It does not query live gene/protein ontologies or pathway databases. No external biological
+  database/API access is assumed.
+- Visual layout is deterministic and obstacle-aware, but dense, multi-condition pathway maps may
+  still require a human-directed layout pass.
+- PDF color-space/ICC compliance must be measured for the actual output and target journal; it
+  is not inferred from successful export.

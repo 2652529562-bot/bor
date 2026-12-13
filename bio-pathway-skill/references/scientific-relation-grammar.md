@@ -26,3 +26,20 @@ This is a semantic checklist, not a substitute for source evidence.
    declared as a neutral visual convention.
 7. Every edge must cite a source anchor; an entity source does not automatically support every edge incident
    to that entity.
+
+
+## Biochemical process distinctions
+
+| Meaning | Representation | Avoid |
+|---|---|---|
+| Phosphorylates substrate | `phosphorylation`, directed process arc; use process node for reaction-level detail | Automatically calling it activation |
+| Ubiquitinates / acetylates / methylates | Typed modification relation or explicit modified-state node | Generic activation unless function is stated |
+| Degrades / cleaves / converts | Process/consumption-production semantics where needed | Inhibitory blunt bar (that means negative regulation) |
+| Represses expression | `repression` / negative regulation, blunt bar if explicitly regulatory | Confusing with degradation of protein |
+| Translocates / imports / exports | Directed transport arc with source/destination compartments | Co-localization as movement |
+| Co-localizes / associates | Neutral association or separate annotation | Causal arrow |
+| Produces / consumes | Explicit process node when reaction participants or stoichiometry matter | Collapsing a multi-participant reaction into one vague edge |
+
+When the source describes a biochemical event rather than a simple regulatory effect, prefer
+an explicit process node with participant arcs. The simplified edge model is a visual
+abstraction, not a substitute for reaction semantics.

@@ -48,8 +48,26 @@ ARROW_STYLE = {
     "translocation": "open",
     "transport": "open",
     "inhibition": "bar",
-    "degradation": "bar",
-    "cleavage": "bar",
+    # Transformation/process arcs are not inhibition glyphs; only regulatory
+    # negative edges use the blunt bar. Use open arrowheads for process outcomes.
+    "degradation": "open",
+    "cleavage": "open",
+    "maturation": "open",
+    "conversion": "open",
+    "production": "arrow",
+    "consumption": "open",
+    "secretion": "open",
+    "import": "open",
+    "export": "open",
+    "endocytosis": "open",
+    "exocytosis": "open",
+    "translation": "arrow",
+    "repression": "bar",
+    "positive_regulation": "arrow",
+    "negative_regulation": "bar",
+    "association": "none",
+    "co_localization": "none",
+    "dissociation": "open",
     "binding": "none",
     "causal": "open",
     "upstream_downstream": "open",
@@ -437,6 +455,27 @@ def group_box_style(g_name: str) -> tuple[str, str]:
     return "#f8fafc", "#94a3b8"
 
 
+def sbgn_class_for_entity(entity: dict) -> str:
+    """Best-effort SBGN Process Description class annotation; not an SBGN-ML claim."""
+    explicit = entity.get("sbgn_class")
+    if explicit:
+        return str(explicit)
+    typ = str(entity.get("type") or "").strip().lower()
+    mapping = {
+        "protein": "macromolecule", "kinase": "macromolecule", "enzyme": "macromolecule",
+        "receptor": "macromolecule", "complex": "complex", "gene": "nucleic acid feature",
+        "promoter": "nucleic acid feature", "rna": "nucleic acid feature",
+        "mrna": "nucleic acid feature", "mirna": "nucleic acid feature",
+        "lncrna": "nucleic acid feature", "molecule": "simple chemical",
+        "ligand": "simple chemical", "metabolite": "simple chemical", "ion": "simple chemical",
+        "small_molecule": "simple chemical", "drug": "simple chemical",
+        "inhibitor": "simple chemical", "phenotype": "phenotype",
+        "process": "process", "step": "process", "measurement": "unit of information",
+        "organelle": "compartment", "cell": "compartment",
+    }
+    return mapping.get(typ, "unspecified entity")
+
+
 def build_svg(data: dict) -> str:
     res = data.get("result") or {}
     entities = [dict(e, entity_id=e.get("entity_id") or e.get("id") or f"E{idx}") for idx, e in enumerate(res.get("entities") or [], 1)]
@@ -620,7 +659,13 @@ def build_svg(data: dict) -> str:
         etype = str(e.get("type") or "").strip().lower()
         fill_c, stroke_c = resolve_node_style(e, legend_cmap)
         lines = wrap_label(label, max_equiv=max(10.0, (nw - 24) / 11.5))
-        data_attrs = f' data-entity-type="{esc(etype)}"'
+        data_attrs = f' data-entity-type="{esc(etype)}" data-sbgn-class="{esc(sbgn_class_for_entity(e))}"'
+        if e.get("evidence_refs"):
+            evrefs = e.get("evidence_refs")
+            evrefs = ",".join(str(x) for x in evrefs) if isinstance(evrefs, list) else str(evrefs)
+            data_attrs += f' data-evidence-refs="{esc(evrefs)}"'
+        if e.get("compartment"):
+            data_attrs += f' data-compartment="{esc(str(e["compartment"]))}"'
         if e.get("source_ref"):
             data_attrs += f' data-source="{esc(str(e["source_ref"]))}"'
         if e.get("species"):
@@ -712,14 +757,17 @@ def build_svg(data: dict) -> str:
         if rel_type == "containment":
             continue
         direction = r.get("direction") or ""
-        style = ARROW_STYLE.get(rel_type, "arrow")
-        if rel_type == "activation" and direction != "A->B":
+        style = ARROW_STYLE.get(rel_type, "none")
+        if rel_type in ("activation", "phosphorylation", "ubiquitination", "acetylation",
+                        "methylation", "sumoylation", "catalysis", "recruitment",
+                        "transcription", "translation", "expression", "translocation",
+                        "transport", "import", "export", "secretion", "degradation",
+                        "cleavage", "maturation", "conversion", "production", "consumption",
+                        "causal", "upstream_downstream", "temporal", "positive_regulation", "dissociation") and direction not in ("A->B", "A<->B"):
             style = "none"
-        elif rel_type == "inhibition" and direction != "A-|B":
+        elif rel_type in ("inhibition", "repression", "negative_regulation") and direction != "A-|B":
             style = "none"
-        elif rel_type in ("binding", "parallel") and direction not in ("A--B", "A<->B"):
-            style = "none"
-        elif rel_type in ("causal", "upstream_downstream", "temporal") and direction not in ("A->B", "A<->B"):
+        elif rel_type in ("binding", "association", "co_localization", "parallel") and direction not in ("A--B", "A<->B"):
             style = "none"
         stroke_col = str(r.get("color")) if r.get("color") else ("#b91c1c" if style == "bar" else "#1e293b")
         marker_end = "" if style == "none" else f' marker-end="url(#{style})"'
@@ -746,6 +794,12 @@ def build_svg(data: dict) -> str:
         rid_attr += f' data-rel-type="{esc(str(rel_type or ""))}"'
         if r.get("source_ref"):
             rid_attr += f' data-source="{esc(str(r["source_ref"]))}"'
+        if r.get("evidence_refs"):
+            evrefs = r.get("evidence_refs")
+            evrefs = ",".join(str(x) for x in evrefs) if isinstance(evrefs, list) else str(evrefs)
+            rid_attr += f' data-evidence-refs="{esc(evrefs)}"'
+        if r.get("context"):
+            rid_attr += f' data-context="{esc(str(r["context"]))}"'
         if r.get("origin"):
             rid_attr += f' data-origin="{esc(str(r["origin"]))}"'
         rid_attr += sw_attr + op_attr
@@ -789,7 +843,7 @@ def build_svg(data: dict) -> str:
             cx_mid = (f[0] + t[0]) / 2.0
             candidates = []
             for delta in (58.0, 105.0, 155.0):
-                if is_backward or f[1] > t[1] + 20.0 or (is_multi_pair and p_idx % 2 == 1):
+                if is_backward or f[1] > t[1] + 20.0:
                     candidates.append(("bottom", max(f[1] + fh / 2.0, t[1] + th / 2.0) + delta + cross_lane * 14.0))
                     candidates.append(("top", max(46.0, min(f[1] - fh / 2.0, t[1] - th / 2.0) - delta - cross_lane * 14.0)))
                 else:

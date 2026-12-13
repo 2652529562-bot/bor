@@ -23,7 +23,7 @@
 | 字段 | 类型 | 说明 |
 |-|-|-|
 | `task_type` | string | 固定 `"scientific_diagram"` |
-| `diagram_type` | string | `relationship_schematic`（关系示意图）/ `mechanism`（机制图）/ `flowchart`（流程图）/ `chart`（图表）；组织方实际案例类型 `biological_mechanism_pathway` 按 `mechanism`（生物机制/通路图）处理（走 `build_svg.py`）|
+| `diagram_type` | string | `relationship_schematic`（关系示意图）/ `mechanism`（机制图）/ `flowchart`（流程图）/ `chart`（图表）；组织方实际案例类型 `editable_relationship_schematic` 按 `relationship_schematic` 处理（走 `build_svg.py`）|
 | `title` | string | 图标题（含子图编号，如 `Figure 1. ...`）|
 | `entities` | array | 见下表 |
 | `relationships` | array | 见下表 |
@@ -43,6 +43,9 @@
   "group": "模块/分区名（无分组填 null）",
   "role": "activator | inhibitor | substrate | product | receptor | ... 或 null",
   "source_ref": "S1.¶3 | S2.row5 | P1.p3",
+  "evidence_refs": ["E01"],
+  "species": "Homo sapiens",
+  "compartment": "cytoplasm",
   "origin": "reported | inferred"
 }
 ```
@@ -58,6 +61,8 @@
   "direction": "A->B | A-|B | A--B | A<->B",
   "label": "箭头旁标注（可空）",
   "source_ref": "S1.¶5",
+  "evidence_refs": ["E02"],
+  "context": "刺激/细胞类型/实验条件（仅填来源支持的信息）",
   "origin": "reported | inferred"
 }
 ```
@@ -140,6 +145,12 @@
 - 逐项检查 `output_contract` 中的必需字段、类型和嵌套约束。
 - 不认识的必需字段也必须保留；不要把未知字段丢弃后重新组装一个“更简洁”的 JSON。
 - 若契约结构无法解析，保留原契约要求，记录无法自动校验的部分，不得自行猜测 schema。
+
+## Evidence links
+
+- `evidence_refs` is the preferred link from an entity/relationship to atomic `evidence[].evidence_id` records.
+- `source_ref` remains the source-native locator (page/paragraph/table row/figure panel). It is not a substitute for evidence support.
+- `species`, `compartment`, and relationship `context` are optional but should preserve source-supplied context.
 
 ## 铁律
 

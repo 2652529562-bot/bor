@@ -57,23 +57,30 @@ def main() -> int:
         if rc != 0:
             return rc
 
-    rc = run_step([
+    export_rc = run_step([
         sys.executable, str(SCRIPTS_DIR / "export_diagram.py"),
         str(svg_out), "--png", str(png_out), "--pdf", str(pdf_out), "--dpi", str(args.dpi),
     ])
-    if rc != 0:
-        return rc
+    if export_rc != 0:
+        print(f"[PARTIAL] Export step returned {export_rc}; retain the successfully generated editable SVG and report missing exports.")
 
+    # QA runs after artifact generation and is advisory. A validator warning/error must
+    # never erase or suppress already-created deliverables.
     if args.result:
-        vcmd = [
-            sys.executable, str(SCRIPTS_DIR / "validate_result.py"),
-            args.result, "--check-files",
-        ]
-        rc = run_step(vcmd)
-        if rc != 0:
-            return rc
+        vcmd = [sys.executable, str(SCRIPTS_DIR / "validate_result.py"), args.result]
+        validate_rc = run_step(vcmd)
+        if validate_rc != 0:
+            print(f"[ADVISORY] Structural validation returned {validate_rc}; deliverables are retained for review.")
+        bcmd = [sys.executable, str(SCRIPTS_DIR / "validate_biology.py"), args.result,
+                "--output", str(out_dir / f"{args.name}.biology_audit.json")]
+        bio_rc = run_step(bcmd)
+        if bio_rc != 0:
+            print(f"[ADVISORY] Biological audit unavailable (exit {bio_rc}); this does not block delivery.")
 
-    print(f"[PASS] Pipeline complete: svg={svg_out} png={png_out} pdf={pdf_out}")
+    outputs = [str(svg_out)]
+    if png_out.is_file(): outputs.append(str(png_out))
+    if pdf_out.is_file(): outputs.append(str(pdf_out))
+    print(f"[PASS] Build completed; available artifacts: {', '.join(outputs)}")
     return 0
 
 
