@@ -50,16 +50,16 @@ FONT_ANNOT = 10.0
 LINE_H = 18.0          # 正文行高
 BULLET_INDENT = 14.0   # 要点圆点缩进
 BULLET_GAP = 8.0       # 要点之间额外留白
-MAX_BODY_W = 300.0     # 面板正文最大宽度（超出换行/等比缩放）
+MAX_BODY_W = 340.0     # 面板正文最大宽度（超出换行/等比缩放）
 MAX_BODY_H = 300.0     # 面板正文最大高度（超出等比缩放）
-CHART_W = 300.0        # 迷你数据图自然宽度
+CHART_W = 330.0        # 迷你数据图自然宽度
 CHART_PLOT_H = 150.0   # 迷你数据图绘图区自然高度
 HEADER_H = 26.0        # 面板标题带高度
 PAD_X = 14.0           # 面板左右内边距
 PAD_Y = 10.0           # 面板上下内边距
 FOOTER_H = 14.0        # 面板底部来源注记带
 MARGIN = 36.0          # 画布外边距
-GAP_X = 18.0           # 面板横向间距
+GAP_X = 30.0           # 面板横向间距
 GAP_Y = 18.0           # 面板纵向间距
 TITLE_TOP = 46.0       # 标题下方、面板区起始 y（无标题时 = MARGIN）
 LEGEND_LINE_H = 22.0   # 图例行高
@@ -85,6 +85,71 @@ ROLE_META = {
     "conclusion": {"color": "#CC79A7", "glyph": "√"},
 }
 DEFAULT_ROLE_META = {"color": "#94a3b8", "glyph": "•"}
+
+def load_palette_theme(palette_spec: str | int | None) -> dict | None:
+    """Load curated journal palette from references/palettes.json by ID or atlas_number (1-11)."""
+    if not palette_spec:
+        return None
+    spec = str(palette_spec).strip().lower()
+    if not spec or spec in ("default", "okabe-ito"):
+        return None
+    pjson = Path(__file__).resolve().parent.parent / "references" / "palettes.json"
+    if not pjson.exists():
+        return None
+    try:
+        data = json.loads(pjson.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    palettes = data.get("palettes") or {}
+    entry = palettes.get(spec)
+    if entry is None and spec.isdigit():
+        num = int(spec)
+        for pid, cand in palettes.items():
+            if cand.get("atlas_number") == num:
+                entry = cand
+                spec = pid
+                break
+    if not isinstance(entry, dict):
+        return None
+
+    gr = entry.get("gradient_roles") or {}
+    sr = entry.get("solid_roles") or {}
+    da = entry.get("data_accents") or {}
+
+    def _stop(role_name: str, idx: int, fallback: str) -> str:
+        stops = (gr.get(role_name) or {}).get("stops") or []
+        if not stops:
+            return fallback
+        return stops[idx].get("color", fallback)
+
+    role_colors = {
+        "question": _stop("header-left", 0, "#0072B2"),
+        "method": _stop("header-middle", 0, "#009E73"),
+        "result": _stop("header-right", 0, "#E69F00"),
+        "conclusion": sr.get("highlight") or _stop("header-right", -1, "#CC79A7"),
+    }
+    role_fills = {
+        "question": _stop("left-wash", 0, "#ffffff"),
+        "method": _stop("mid-wash", 0, "#ffffff"),
+        "result": _stop("right-wash", 0, "#ffffff"),
+        "conclusion": _stop("conclusion-wash", 0, _stop("right-wash", -1, "#ffffff")),
+    }
+    chart_colors = [
+        c for c in (da.get("primary"), da.get("comparator"), da.get("secondary"), sr.get("highlight"))
+        if isinstance(c, str) and c.startswith("#")
+    ]
+    for c in OKABE_ITO:
+        if c not in chart_colors:
+            chart_colors.append(c)
+
+    return {
+        "id": spec,
+        "role_colors": role_colors,
+        "role_fills": role_fills,
+        "panel_rule": sr.get("panel-rule", "#cbd5e1"),
+        "chart_colors": chart_colors,
+    }
+
 
 # 关系类型 → 箭头语义（复用 bio-pathway）
 ARROW_STYLE = {
@@ -330,14 +395,15 @@ def build_legend_map(legend: list) -> dict:
     return cmap
 
 
-def series_color(s: dict, si: int, legend_map: dict) -> str:
+def series_color(s: dict, si: int, legend_map: dict, chart_palette: list[str] | None = None) -> str:
     c = txt(s.get("color"))
     if c:
         return c
     key = txt(s.get("label") or s.get("series_id")).lower()
     if key and key in legend_map and txt(legend_map[key].get("color")):
         return txt(legend_map[key].get("color"))
-    return OKABE_ITO[si % len(OKABE_ITO)]
+    pal = chart_palette or OKABE_ITO
+    return pal[si % len(pal)]
 
 
 def encoding_color(i: int) -> str:
@@ -663,6 +729,12 @@ def render_mini_diagram(diagram: dict, legend_map: dict):
             f'<line{attrs} x1="{ff(sx)}" y1="{ff(sy)}" x2="{ff(tx)}" y2="{ff(ty)}" '
             f'stroke="{esc(stroke_col)}"{dash}{marker_start}{marker_end}/>'
         )
+        elbl = txt(r.get("label"))
+        if elbl:
+            mx, my = (sx + tx) / 2.0, (sy + ty) / 2.0
+            elw = max(20.0, tw(elbl, 9.5) + 8.0)
+            parts.append(f'<rect x="{ff(mx - elw / 2.0)}" y="{ff(my - 11.0)}" width="{ff(elw)}" height="13" rx="3" fill="#ffffff" fill-opacity="0.92" stroke="none"/>')
+            parts.append(f'<text x="{ff(mx)}" y="{ff(my - 1.5)}" text-anchor="middle" font-size="9.5" fill="#334155" stroke="none">{esc(truncate(elbl, 14.0))}</text>')
     parts.append("</g>")
 
     # 节点
@@ -822,7 +894,7 @@ def _swatch(x: float, y: float, color: str, shape: str, r: float = 4.5) -> str:
     return f'<circle cx="{ff(x + r)}" cy="{ff(y)}" r="{ff(r)}" fill="{esc(color)}"/>'
 
 
-def render_chart(chart: dict, legend_map: dict):
+def render_chart(chart: dict, legend_map: dict, chart_palette: list[str] | None = None):
     """迷你数据图：返回 (parts, W, H)。支持 bar/line/scatter/box/heatmap。"""
     ctype = txt(chart.get("chart_type") or "bar").lower()
     W = CHART_W
@@ -837,20 +909,10 @@ def render_chart(chart: dict, legend_map: dict):
     xax = chart.get("x_axis") or {}
     yax = chart.get("y_axis") or {}
 
-    # 图例（图内顶部）
-    legend_placed, n_legend_rows = _layout_chart_legend(series, W - 40.0)
-    legend_parts = []
-    for lx, row_idx, si, s in legend_placed:
-        ly = 14.0 + row_idx * 15.0
-        color = series_color(s, si, legend_map)
-        legend_parts.append(_swatch(lx, ly, color, txt(s.get("shape"), "circle")))
-        legend_parts.append(f'<text x="{ff(lx + 16)}" y="{ff(ly + 4)}" font-size="11" fill="#0f172a">{esc(txt(s.get("label") or s.get("series_id")))}</text>')
-
+    xlabel_pre = txt(xax.get("label")) + (f" ({txt(xax.get('unit'))})" if txt(xax.get("unit")) else "")
     MR = 8.0
-    MB = 34.0
-    MT = 6.0 + max(0, n_legend_rows) * 15.0
+    MB = 44.0 if xlabel_pre else 28.0
     PLOT_H = CHART_PLOT_H
-    H = MT + PLOT_H + MB
     # ML 与 PLOT_W 在刻度与轴标题确定后动态计算（见下方），
     # 避免 Y 轴标题与刻度数字重叠。
 
@@ -904,8 +966,19 @@ def render_chart(chart: dict, legend_map: dict):
     xlabel = txt(xax.get("label")) + (f" ({txt(xax.get('unit'))})" if txt(xax.get("unit")) else "")
     _tick_chars = max((len(fmt(t)) for t in ticks), default=3)
     _tick_w = _tick_chars * 7.0
-    ML = max(34.0, _tick_w + (16.0 if ylabel else 0.0) + 14.0)
+    ML = max(36.0, _tick_w + (16.0 if ylabel else 0.0) + 16.0)
     PLOT_W = W - ML - MR
+
+    # 图例置于绘图区上方（x 从 ML 开始，绝不压住 Y 轴刻度）
+    legend_placed, n_legend_rows = _layout_chart_legend(series, max(120.0, PLOT_W))
+    legend_parts = []
+    for lx, row_idx, si, s in legend_placed:
+        ly = 10.0 + row_idx * 17.0
+        color = series_color(s, si, legend_map, chart_palette)
+        legend_parts.append(_swatch(ML + lx, ly, color, txt(s.get("shape"), "circle")))
+        legend_parts.append(f'<text x="{ff(ML + lx + 15)}" y="{ff(ly + 4)}" font-size="11" fill="#0f172a">{esc(txt(s.get("label") or s.get("series_id")))}</text>')
+    MT = 12.0 + max(0, n_legend_rows) * 18.0
+    H = MT + PLOT_H + MB
 
     def ypos(v):
         return MT + PLOT_H - (v - ymin_t) / (ymax_t - ymin_t) * PLOT_H
@@ -969,7 +1042,7 @@ def render_chart(chart: dict, legend_map: dict):
     if ctype == "bar":
         bar_w = (cat_w * 0.72) / n_series
         for si, s in enumerate(series):
-            color = series_color(s, si, legend_map)
+            color = series_color(s, si, legend_map, chart_palette)
             vals = s.get("values") or []
             errs = series_errors(s)
             src = series_source_ref(s, si)
@@ -991,7 +1064,7 @@ def render_chart(chart: dict, legend_map: dict):
                     parts.append(f'<line x1="{ff(cx - 3.5)}" y1="{ff(ye_bot)}" x2="{ff(cx + 3.5)}" y2="{ff(ye_bot)}" stroke="#0f172a" stroke-width="1.1"/>')
     elif ctype == "line":
         for si, s in enumerate(series):
-            color = series_color(s, si, legend_map)
+            color = series_color(s, si, legend_map, chart_palette)
             vals = s.get("values") or []
             errs = series_errors(s)
             src = series_source_ref(s, si)
@@ -1019,7 +1092,7 @@ def render_chart(chart: dict, legend_map: dict):
                 parts.append(_swatch(px - 3.5, py, color, txt(s.get("shape"), "circle"), 3.5).replace('x=', f'data-source="{esc(tag)}" x='))
     elif ctype == "scatter":
         for si, s in enumerate(series):
-            color = series_color(s, si, legend_map)
+            color = series_color(s, si, legend_map, chart_palette)
             pts = [(float(pt[0]), float(pt[1])) for pt in (s.get("points") or [])
                    if isinstance(pt, (list, tuple)) and len(pt) >= 2 and is_valid_num(pt[0]) and is_valid_num(pt[1])]
             src = series_source_ref(s, si)
@@ -1031,7 +1104,7 @@ def render_chart(chart: dict, legend_map: dict):
     elif ctype == "box":
         box_w = (cat_w * 0.6) / n_series
         for si, s in enumerate(series):
-            color = series_color(s, si, legend_map)
+            color = series_color(s, si, legend_map, chart_palette)
             summaries = _resolve_box_summaries(s)
             src = series_source_ref(s, si)
             rows = series_row_refs(s, len(summaries))
@@ -1058,7 +1131,7 @@ def render_chart(chart: dict, legend_map: dict):
         parts.append('<g id="legend">')
         for lx, row_idx, si, s in legend_placed:
             ly = 14.0 + row_idx * 15.0
-            color = series_color(s, si, legend_map)
+            color = series_color(s, si, legend_map, chart_palette)
             parts.append(_swatch(lx, ly, color, txt(s.get("shape"), "circle")))
             parts.append(f'<text x="{ff(lx + 16)}" y="{ff(ly + 4)}" font-size="11" fill="#0f172a">{esc(txt(s.get("label") or s.get("series_id")))}</text>')
         parts.append("</g>")
@@ -1270,13 +1343,14 @@ def _panel_content_kind(panel: dict) -> str:
     return "placeholder"
 
 
-def measure_panel(panel: dict, legend: list, legend_map: dict) -> dict:
+def measure_panel(panel: dict, legend: list, legend_map: dict, theme: dict | None = None) -> dict:
     role = txt(panel.get("role")).lower()
     header = txt(panel.get("header"), {"question": "研究问题", "method": "研究方法", "result": "研究结果", "conclusion": "研究结论"}.get(role, "面板"))
     header = truncate(header, 16.0)
     src_fallback = txt(panel.get("source_ref"))
     kind = _panel_content_kind(panel)
-    role_color = ROLE_META.get(role, DEFAULT_ROLE_META)["color"]
+    role_color = (theme["role_colors"].get(role) if theme else None) or ROLE_META.get(role, DEFAULT_ROLE_META)["color"]
+    role_fill = (theme["role_fills"].get(role) if theme else None) or "#ffffff"
 
     enc_n = 0
     if kind == "diagram":
@@ -1284,7 +1358,7 @@ def measure_panel(panel: dict, legend: list, legend_map: dict) -> dict:
         body_w = min(nat_w, MAX_BODY_W)
         body_h = min(nat_h, MAX_BODY_H)
     elif kind == "chart":
-        fragment, nat_w, nat_h = render_chart(panel.get("chart") or {}, legend_map)
+        fragment, nat_w, nat_h = render_chart(panel.get("chart") or {}, legend_map, theme["chart_colors"] if theme else None)
         body_w = min(nat_w, MAX_BODY_W)
         body_h = min(nat_h, MAX_BODY_H)
     elif kind == "encoding":
@@ -1304,7 +1378,7 @@ def measure_panel(panel: dict, legend: list, legend_map: dict) -> dict:
 
     header_w = tw(header, FONT_HEADER) + 26.0  # 角色徽章 + 间距
     return {
-        "role": role, "header": header, "color": role_color,
+        "role": role, "header": header, "color": role_color, "fill": role_fill,
         "fragment": fragment, "kind": kind, "src": src_fallback,
         "body_w": body_w, "body_h": body_h, "header_w": header_w,
         "nat_w": nat_w, "nat_h": nat_h,
@@ -1332,7 +1406,8 @@ def _normalize_legend(legend) -> list:
     return [lg for lg in (legend or []) if isinstance(lg, dict)] if isinstance(legend, list) else []
 
 
-def build_abstract_svg(abstract: dict) -> str:
+def build_abstract_svg(abstract: dict, palette_override: str | None = None) -> str:
+    theme = load_palette_theme(palette_override or abstract.get("palette"))
     """抽象入口：从 abstract dict 生成完整 SVG 字符串（内部逐面板兜底）。"""
     title = truncate(txt(abstract.get("title")), 60.0)
     panels = _normalize_panels(abstract.get("panels"))
@@ -1344,7 +1419,7 @@ def build_abstract_svg(abstract: dict) -> str:
     legend_map = build_legend_map(legend)
 
     # 先量内容
-    meas = [measure_panel(p, legend, legend_map) for p in panels]
+    meas = [measure_panel(p, legend, legend_map, theme) for p in panels]
     n = len(meas)
     encoding_n = max((m.get("enc_n", 0) for m in meas), default=0)
 
@@ -1420,7 +1495,8 @@ def build_abstract_svg(abstract: dict) -> str:
         src_attr = f' data-source="{esc(m["src"])}"' if m["src"] else ""
 
         panel_parts.append(f'<g id="panel-P{i + 1}" data-panel="{esc(role)}"{src_attr}>')
-        panel_parts.append(f'<rect x="{ff(px)}" y="{ff(py)}" width="{ff(pw)}" height="{ff(ph)}" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>')
+        panel_stroke = theme["panel_rule"] if theme else "#cbd5e1"
+        panel_parts.append(f'<rect x="{ff(px)}" y="{ff(py)}" width="{ff(pw)}" height="{ff(ph)}" rx="8" fill="{esc(m["fill"])}" stroke="{esc(panel_stroke)}" stroke-width="1"/>')
         panel_parts.append(f'<rect x="{ff(px + 1)}" y="{ff(py + 8)}" width="4" height="{ff(max(10.0, ph - 16))}" rx="2" fill="{esc(color)}"/>')
 
         # 头部：角色徽章 + 面板标题
@@ -1453,6 +1529,16 @@ def build_abstract_svg(abstract: dict) -> str:
         if m["src"]:
             panel_parts.append(f'<text x="{ff(px + pw - PAD_X)}" y="{ff(py + ph - 4)}" text-anchor="end" font-size="{FONT_ANNOT:.1f}" fill="#64748b">{esc("源: " + truncate(m["src"], 40))}</text>')
         panel_parts.append("</g>")
+    if direction == "left_to_right" and columns >= 2:
+        for i, r, c in placement:
+            if c + 1 < columns:
+                ax_x0 = col_x[c] + col_w[c] + 5.0
+                ax_x1 = col_x[c + 1] - 5.0
+                ax_y = row_y[r] + row_h[r] / 2.0
+                panel_parts.append(
+                    f'<line x1="{ff(ax_x0)}" y1="{ff(ax_y)}" x2="{ff(ax_x1 - 3.0)}" y2="{ff(ax_y)}" '
+                    f'stroke="#64748b" stroke-width="2.0" marker-end="url(#flow-arrow)"/>'
+                )
     panel_parts.append("</g>")
 
     body = panel_parts
@@ -1491,9 +1577,10 @@ def _assemble(title: str, legend: list, legend_map: dict, body: list, canvas_w: 
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{int(round(final_w))}" height="{int(round(final_h))}" '
         f'viewBox="0 0 {int(round(final_w))} {int(round(final_h))}" '
-        f'font-family="Noto Sans CJK SC, Droid Sans Fallback, sans-serif" font-size="14">',
+        f'font-family="Noto Sans CJK SC, Noto Sans CJK JP, Droid Sans Fallback, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="14">',
         "<defs>",
         '<marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1e293b"/></marker>',
+        '<marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L6,3 L0,6 z" fill="#64748b"/></marker>',
         '<marker id="arrow-start" markerWidth="10" markerHeight="10" refX="0" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M8,0 L0,3 L8,6 z" fill="#1e293b"/></marker>',
         '<marker id="open" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#fff" stroke="#1e293b" stroke-width="0.9"/></marker>',
         '<marker id="bar" markerWidth="12" markerHeight="12" refX="7" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M7,1 L7,11" stroke="#b91c1c" stroke-width="2.2" fill="none"/></marker>',
@@ -1596,6 +1683,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="从 result.json 生成确定性单页图形摘要 SVG")
     ap.add_argument("--result", required=True, help="result.json 路径")
     ap.add_argument("-o", "--output", required=True, help="输出 SVG 路径")
+    ap.add_argument("--palette", default=None, help="可选期刊配色 ID 或编号 1-11（见 references/palette-guide.md）")
     args = ap.parse_args()
 
     rp = Path(args.result)
@@ -1621,7 +1709,7 @@ def main() -> int:
     op.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        svg = build_abstract_svg(abstract_obj)
+        svg = build_abstract_svg(abstract_obj, palette_override=args.palette)
         op.write_text(svg, encoding="utf-8")
     except Exception as e:  # 兜底：绝不裸 traceback
         svg = _minimal_error_svg(str(e))

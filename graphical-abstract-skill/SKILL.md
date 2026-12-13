@@ -93,17 +93,31 @@ python scripts/extract_sources.py --input <源文件> -o /app/work/extracted
 ## 6. 出图、导出、校验（build-first，1 命令）
 
 ```bash
-# 1) 出图（确定性单页 SVG，自动补齐 source_files 回写 result.json）
-python scripts/build_abstract.py --result /app/output/result.json -o /app/output/abstract.svg
+# 1 命令完成（Build-First 非阻断）：出图（可选期刊配色 1–11 或 ID）→ 300 DPI PNG/PDF（可选 --pptx）+ OpenCV 像素审计 → 后置建议式校验
+python scripts/run_pipeline.py --mode build --result /app/output/result.json --out-dir /app/output --name abstract --dpi 300 --palette ehj-default --pptx
 
-# 2) 导出（libreoffice+pdftoppm 链，自动降级）
-python scripts/export_diagram.py /app/output/abstract.svg \
-  --png /app/output/abstract.png --pdf /app/output/abstract.pdf --dpi 300 \
-  -o /app/work/export_report.json
+# 源码保留式编辑（不重绘，保留 data-source）
+python scripts/run_pipeline.py --mode edit --svg /app/output/abstract.svg --out-dir /app/output --name abstract_edited \
+  --rename-node "Old=New" --title "Updated Abstract Title"
 
-# 3) 校验（advisory，告警不阻断；--check-files 核文件存在）
-python scripts/validate_abstract.py /app/output/result.json --check-files
+# 纯换色修订（保护 #000000/#FFFFFF，100% 保留文字、排版与几何坐标）
+python scripts/recolor_svg.py /app/output/abstract.svg /app/output/abstract_recolored.svg --mapping colors.json
 ```
+
+### 6.2 期刊配色库、证据台账与 PPTX 导出
+- **11 套期刊配色（`references/palettes.json` & `references/palette-guide.md`）**：默认保持 Build-First 直接出图（不暂停询问用户），支持通过 `--palette <1-11|id>`（如 `1`/`ehj-default`、`2`/`blue-teal-jade`、`8`/`navy-brick`）或 `result.json` 的 `"palette"` 字段自动注入面板浅色底纹（85–95% 白）、高对比标题色与数据系列色。
+- **证据台账与视觉规范（`references/evidence-and-content.md`、`references/visual-system.md`）**：数值必须锚定分母、单位、时间窗、对照方向与不确定度，不跨研究继承样本量或结论；正文字体保持常规字重（400），靠字号与留白建立层级。
+- **可编辑 PPTX 导出（`--pptx` / `scripts/export_editable_pptx.py`，详见 `references/pptx-export.md`）**：优先导出原生可编辑幻灯片对象；若 SVG 含复杂矢量标记（如 `<marker>`），`run_pipeline.py` 自动降级为高分辨率 PNG 幻灯片，确保不阻断交付。
+
+### 6.1 多模型模块适配（Multi-Model Adaptation）
+1. **四要素抽取与溯源锚定 (`extract_sources.py` → `bullets`/`chart`/`diagram` 原始数据)**：
+   - *适配模型*：高速结构化抽取模型（如 Gemini Flash / DeepSeek-V3 / GPT-4o-mini），严格拷贝 `source_ref` / `row_refs`，不补造数据。
+2. **叙事结构浓缩与视觉通道规划 (`abstract` 规格设计)**：
+   - *适配模型*：高推理能力模型（如 Gemini Pro / Claude Sonnet / DeepSeek-R1），提炼“问题 → 方法 → 结果 → 结论”四要素，合理选择 `chart` vs `encoding`（Okabe-Ito 色盲安全映射）与 `reported` vs `inferred`。
+3. **像素级视觉红队审计 (`export_diagram.py` + `view_file` 查看 PNG)**：
+   - *适配模型*：多模态视觉模型（Gemini Pro Vision / Claude Vision）+ OpenCV (`cv2`) 像素审计，核查图例不压 Y 轴刻度、面板间叙事流箭头、中文渲染无豆腐块、无边缘裁切。
+4. **源码保留式局部微调 (`edit_svg.py`)**：
+   - *适配模型*：轻量指令模型驱动 `lxml` DOM 原地替换，避免整图重绘丢失溯源属性。
 
 - `build_abstract.py` 是**确定性**的：同输入两次运行 SVG byte-identical；画布自适应不溢出；字号层级 title>header>body>annotation；中文 CJK 回退。
 - 出图后**必须**用 read 工具查看真实 PNG 预览，核对：四要素面板齐全、阅读顺序问题→方法→结果→结论、图例↔编码对应、实体/关系方向正确、中文无豆腐块、无溢出裁切。

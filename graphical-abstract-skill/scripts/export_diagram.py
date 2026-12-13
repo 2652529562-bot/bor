@@ -128,6 +128,39 @@ def trim_png_whitespace(png_path: Path, pad_px: int = 24) -> None:
         pass
 
 
+
+def audit_png_pixels(png_path: Path) -> dict | None:
+    """OpenCV/NumPy pixel-level QA: detect blank canvas or severe edge clipping."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return None
+    img = cv2.imread(str(png_path), cv2.IMREAD_COLOR)
+    if img is None or img.size == 0:
+        return {"readable": False, "blank_canvas": True, "edge_clipped": False}
+    h, w = img.shape[:2]
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    non_white = gray < 248
+    ink_ratio = float(np.mean(non_white))
+    blank = ink_ratio < 0.003
+    top_edge = float(np.mean(non_white[0, :])) if h > 0 else 0.0
+    bot_edge = float(np.mean(non_white[-1, :])) if h > 0 else 0.0
+    left_edge = float(np.mean(non_white[:, 0])) if w > 0 else 0.0
+    right_edge = float(np.mean(non_white[:, -1])) if w > 0 else 0.0
+    clipped_sides = [
+        side for side, ratio in (("top", top_edge), ("bottom", bot_edge), ("left", left_edge), ("right", right_edge))
+        if ratio > 0.02
+    ]
+    return {
+        "readable": True,
+        "ink_ratio": round(ink_ratio, 4),
+        "blank_canvas": blank,
+        "edge_clipped": len(clipped_sides) > 0,
+        "clipped_sides": clipped_sides,
+    }
+
+
 def export_with_rsvg(svg_path: Path, png_out: Path | None, pdf_out: Path | None, dpi: int, w_px: float, h_px: float) -> str | None:
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
@@ -315,6 +348,13 @@ def main() -> int:
                     "icc_profile_embedded": bool(im.info.get("icc_profile")),
                     "color_space": "ICC_profile_embedded" if im.info.get("icc_profile") else "not_verified",
                 }
+            px_qa = audit_png_pixels(png_out)
+            if px_qa is not None:
+                png_info["pixel_qa"] = px_qa
+                if px_qa.get("blank_canvas"):
+                    audit["warnings"].append("PNG 像素审计检测到疑似空白画布（ink_ratio < 0.003）")
+                if px_qa.get("edge_clipped"):
+                    audit["warnings"].append(f"PNG 像素审计检测到边缘疑似裁切：{px_qa.get('clipped_sides')}")
         except ImportError:
             png_info = {"path": str(png_out), "requested_dpi": args.dpi,
                         "embedded_dpi": None, "dpi_metadata_verified": False,

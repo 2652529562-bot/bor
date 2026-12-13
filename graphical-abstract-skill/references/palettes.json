@@ -1,0 +1,3482 @@
+{
+  "schema_version": 1,
+  "default_palette": "ehj-default",
+  "text_colors": {
+    "dark": "#000000",
+    "light": "#FFFFFF"
+  },
+  "palettes": {
+    "ehj-default": {
+      "atlas_number": 1,
+      "name": "EHJ-style purple, wine and orange",
+      "name_zh": "EHJ 紫—酒红—橙",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F3EFFB"
+            },
+            {
+              "offset": 0.55,
+              "color": "#FBEDED"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FFFBF8"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#EAE2F4"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F0E2EE"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F1DFEA"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FCE9E5"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F7E1E7"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FFEEE5"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#7247A6"
+            },
+            {
+              "offset": 1.0,
+              "color": "#A2598D"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#AB6585"
+            },
+            {
+              "offset": 1.0,
+              "color": "#DC7B77"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#B36480"
+            },
+            {
+              "offset": 0.5,
+              "color": "#DD7154"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FF861C"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#6E3CA2"
+            },
+            {
+              "offset": 0.5,
+              "color": "#8A4D91"
+            },
+            {
+              "offset": 1.0,
+              "color": "#B96370"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#78418C"
+            },
+            {
+              "offset": 0.55,
+              "color": "#A75979"
+            },
+            {
+              "offset": 1.0,
+              "color": "#CF765F"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#A9527D"
+            },
+            {
+              "offset": 0.5,
+              "color": "#D66C55"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FF9449"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#693D9C"
+            },
+            {
+              "offset": 0.5,
+              "color": "#A9527D"
+            },
+            {
+              "offset": 1.0,
+              "color": "#DF714B"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E5DAF5"
+            },
+            {
+              "offset": 0.53,
+              "color": "#F2E1EA"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FDE8DE"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#EEDFEA"
+            },
+            {
+              "offset": 0.52,
+              "color": "#F6E3E5"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FCE4D8"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E8E4F0"
+            },
+            {
+              "offset": 1.0,
+              "color": "#EBEAED"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1.0,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#B7A7CA",
+        "table-rule": "#C5BCC8",
+        "branch-start": "#703E9B",
+        "branch-end": "#CB674E",
+        "summary-rule": "#743CA1",
+        "note-rule": "#D36A50",
+        "header-shadow": "#66445C",
+        "border": "#FFFFFF",
+        "highlight": "#D36A50",
+        "row-highlight": "#EABAC9",
+        "text": "#000000"
+      },
+      "example_svg": "assets/palette-examples/ehj-default.svg",
+      "example_png": "assets/palette-examples/ehj-default.png",
+      "data_accents": {
+        "primary": "#703E9B",
+        "comparator": "#A9527D",
+        "secondary": "#B96370"
+      }
+    },
+    "blue-teal-jade": {
+      "atlas_number": 2,
+      "name": "Blue, teal and jade",
+      "name_zh": "蓝—青—绿",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F3F5F8"
+            },
+            {
+              "offset": 0.55,
+              "color": "#F4F8F9"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F9FBFB"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#DFE5EB"
+            },
+            {
+              "offset": 1.0,
+              "color": "#E6ECF0"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E2EAEE"
+            },
+            {
+              "offset": 1.0,
+              "color": "#EAF1F2"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E8F0F2"
+            },
+            {
+              "offset": 1.0,
+              "color": "#E8F1EF"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#244A78"
+            },
+            {
+              "offset": 1.0,
+              "color": "#235C7C"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#235E7C"
+            },
+            {
+              "offset": 1.0,
+              "color": "#236E7C"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#236F7B"
+            },
+            {
+              "offset": 0.5,
+              "color": "#247371"
+            },
+            {
+              "offset": 1.0,
+              "color": "#267667"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#244A78"
+            },
+            {
+              "offset": 0.5,
+              "color": "#235C7C"
+            },
+            {
+              "offset": 1.0,
+              "color": "#226D80"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#245079"
+            },
+            {
+              "offset": 0.55,
+              "color": "#226D80"
+            },
+            {
+              "offset": 1.0,
+              "color": "#247273"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#226D80"
+            },
+            {
+              "offset": 0.5,
+              "color": "#247274"
+            },
+            {
+              "offset": 1.0,
+              "color": "#267667"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#244A78"
+            },
+            {
+              "offset": 0.5,
+              "color": "#226D80"
+            },
+            {
+              "offset": 1.0,
+              "color": "#267667"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#DCE2E9"
+            },
+            {
+              "offset": 0.53,
+              "color": "#E0EBED"
+            },
+            {
+              "offset": 1.0,
+              "color": "#E3EDEB"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E8ECF1"
+            },
+            {
+              "offset": 0.52,
+              "color": "#E6EEF0"
+            },
+            {
+              "offset": 1.0,
+              "color": "#DCE9E7"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#EBEFF3"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F0F5F4"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1.0,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#B9C9D5",
+        "table-rule": "#C8DBDE",
+        "branch-start": "#244A78",
+        "branch-end": "#267667",
+        "summary-rule": "#244A78",
+        "note-rule": "#267667",
+        "header-shadow": "#184C5A",
+        "border": "#FFFFFF",
+        "highlight": "#267667",
+        "row-highlight": "#AED3C9",
+        "text": "#000000"
+      },
+      "example_svg": "assets/palette-examples/blue-teal-jade.svg",
+      "example_png": "assets/palette-examples/blue-teal-jade.png",
+      "data_accents": {
+        "primary": "#244A78",
+        "comparator": "#267667",
+        "secondary": "#226D80"
+      }
+    },
+    "indigo-violet": {
+      "atlas_number": 3,
+      "name": "Indigo and violet",
+      "name_zh": "靛蓝—紫",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F3F4F7"
+            },
+            {
+              "offset": 0.55,
+              "color": "#F6F6F9"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FBFAFC"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E0E3EB"
+            },
+            {
+              "offset": 1.0,
+              "color": "#E9E9F0"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E6E7EF"
+            },
+            {
+              "offset": 1.0,
+              "color": "#EFEEF4"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#ECECF3"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F0ECF2"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#273D72"
+            },
+            {
+              "offset": 1.0,
+              "color": "#3B437F"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#3D4380"
+            },
+            {
+              "offset": 1.0,
+              "color": "#54488A"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#56488A"
+            },
+            {
+              "offset": 0.5,
+              "color": "#664789"
+            },
+            {
+              "offset": 1.0,
+              "color": "#744687"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#273D72"
+            },
+            {
+              "offset": 0.5,
+              "color": "#3B437F"
+            },
+            {
+              "offset": 1.0,
+              "color": "#4E488B"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#2E3F77"
+            },
+            {
+              "offset": 0.55,
+              "color": "#4E488B"
+            },
+            {
+              "offset": 1.0,
+              "color": "#624789"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#4E488B"
+            },
+            {
+              "offset": 0.5,
+              "color": "#614789"
+            },
+            {
+              "offset": 1.0,
+              "color": "#744687"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#273D72"
+            },
+            {
+              "offset": 0.5,
+              "color": "#4E488B"
+            },
+            {
+              "offset": 1.0,
+              "color": "#744687"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#DCE0E8"
+            },
+            {
+              "offset": 0.53,
+              "color": "#E6E5EF"
+            },
+            {
+              "offset": 1.0,
+              "color": "#EDE7EF"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E8EBF0"
+            },
+            {
+              "offset": 0.52,
+              "color": "#EBEAF2"
+            },
+            {
+              "offset": 1.0,
+              "color": "#E9E1EC"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#ECEEF2"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F5F2F7"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1.0,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#BEC2D5",
+        "table-rule": "#D6D1E2",
+        "branch-start": "#273D72",
+        "branch-end": "#744687",
+        "summary-rule": "#273D72",
+        "note-rule": "#744687",
+        "header-shadow": "#373261",
+        "border": "#FFFFFF",
+        "highlight": "#744687",
+        "row-highlight": "#C8BBDD",
+        "text": "#000000"
+      },
+      "example_svg": "assets/palette-examples/indigo-violet.svg",
+      "example_png": "assets/palette-examples/indigo-violet.png",
+      "data_accents": {
+        "primary": "#273D72",
+        "comparator": "#744687",
+        "secondary": "#56488A"
+      }
+    },
+    "burgundy-rose-gold": {
+      "atlas_number": 4,
+      "name": "Burgundy, rose and gold",
+      "name_zh": "酒红—玫瑰—金",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F7F4F5"
+            },
+            {
+              "offset": 0.55,
+              "color": "#FAF6F7"
+            },
+            {
+              "offset": 1.0,
+              "color": "#FCFBF9"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E9E1E4"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F0E9EB"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#EFE6E9"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F5EEED"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F4ECEE"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F3EEE7"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#682F48"
+            },
+            {
+              "offset": 1.0,
+              "color": "#7E3C51"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#813E52"
+            },
+            {
+              "offset": 1.0,
+              "color": "#944D50"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#934E4D"
+            },
+            {
+              "offset": 0.5,
+              "color": "#925835"
+            },
+            {
+              "offset": 1.0,
+              "color": "#91611F"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#682F48"
+            },
+            {
+              "offset": 0.5,
+              "color": "#7E3C51"
+            },
+            {
+              "offset": 1.0,
+              "color": "#944959"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#70344B"
+            },
+            {
+              "offset": 0.55,
+              "color": "#944959"
+            },
+            {
+              "offset": 1.0,
+              "color": "#92563A"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#944959"
+            },
+            {
+              "offset": 0.5,
+              "color": "#93553C"
+            },
+            {
+              "offset": 1.0,
+              "color": "#91611F"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#682F48"
+            },
+            {
+              "offset": 0.5,
+              "color": "#944959"
+            },
+            {
+              "offset": 1.0,
+              "color": "#91611F"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#E7DEE2"
+            },
+            {
+              "offset": 0.53,
+              "color": "#F0E6E8"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F1EAE2"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#EFE9EC"
+            },
+            {
+              "offset": 0.52,
+              "color": "#F3EAEC"
+            },
+            {
+              "offset": 1.0,
+              "color": "#EDE6DB"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 0.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#F1ECEF"
+            },
+            {
+              "offset": 1.0,
+              "color": "#F7F4EF"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0.0,
+          "y1": 0.0,
+          "x2": 1.0,
+          "y2": 1.0,
+          "stops": [
+            {
+              "offset": 0.0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1.0,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#D3BFC6",
+        "table-rule": "#E4D3D1",
+        "branch-start": "#682F48",
+        "branch-end": "#91611F",
+        "summary-rule": "#682F48",
+        "note-rule": "#91611F",
+        "header-shadow": "#68333E",
+        "border": "#FFFFFF",
+        "highlight": "#91611F",
+        "row-highlight": "#E4C9A8",
+        "text": "#000000"
+      },
+      "example_svg": "assets/palette-examples/burgundy-rose-gold.svg",
+      "example_png": "assets/palette-examples/burgundy-rose-gold.png",
+      "data_accents": {
+        "primary": "#682F48",
+        "comparator": "#91611F",
+        "secondary": "#944959"
+      }
+    },
+    "pine-sage": {
+      "atlas_number": 5,
+      "name": "Pine and sage",
+      "name_zh": "松针绿—鼠尾草",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0.25,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#CCDFD3"
+            },
+            {
+              "offset": 0.48,
+              "color": "#F7FAF1"
+            },
+            {
+              "offset": 1,
+              "color": "#DAEBCE"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F8FCF8"
+            },
+            {
+              "offset": 0.43,
+              "color": "#E7EFE4"
+            },
+            {
+              "offset": 1,
+              "color": "#B5D4C0"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#EAF2E5"
+            },
+            {
+              "offset": 1,
+              "color": "#E3EEDD"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 1,
+          "y1": 0,
+          "x2": 0,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FAFDF6"
+            },
+            {
+              "offset": 0.58,
+              "color": "#E3EEDE"
+            },
+            {
+              "offset": 1,
+              "color": "#B9D6AC"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#0A2B1F"
+            },
+            {
+              "offset": 0.42,
+              "color": "#244A35"
+            },
+            {
+              "offset": 1,
+              "color": "#377850"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#183A29"
+            },
+            {
+              "offset": 0.5,
+              "color": "#2D583D"
+            },
+            {
+              "offset": 1,
+              "color": "#446F49"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#103829"
+            },
+            {
+              "offset": 0.5,
+              "color": "#326246"
+            },
+            {
+              "offset": 1,
+              "color": "#547A4A"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#244A35"
+            },
+            {
+              "offset": 0.5,
+              "color": "#2E553D"
+            },
+            {
+              "offset": 1,
+              "color": "#355C43"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2E563F"
+            },
+            {
+              "offset": 0.55,
+              "color": "#3A6047"
+            },
+            {
+              "offset": 1,
+              "color": "#44694E"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#3A6047"
+            },
+            {
+              "offset": 0.5,
+              "color": "#44694E"
+            },
+            {
+              "offset": 1,
+              "color": "#4A7050"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#244A35"
+            },
+            {
+              "offset": 0.5,
+              "color": "#3A6047"
+            },
+            {
+              "offset": 1,
+              "color": "#4A7050"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#B9D8C6"
+            },
+            {
+              "offset": 0.5,
+              "color": "#EAF3DF"
+            },
+            {
+              "offset": 1,
+              "color": "#C4DEB3"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DAE9DD"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F4F8EF"
+            },
+            {
+              "offset": 1,
+              "color": "#E4EFDC"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DDEBDF"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F5F8F0"
+            },
+            {
+              "offset": 1,
+              "color": "#E6F0DF"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#BDCDBB",
+        "table-rule": "#CCD9C8",
+        "branch-start": "#244A35",
+        "branch-end": "#4A7050",
+        "summary-rule": "#2E563F",
+        "note-rule": "#4A7050",
+        "header-shadow": "#304D36",
+        "border": "#FFFFFF",
+        "highlight": "#91B990",
+        "text": "#202D24"
+      },
+      "data_accents": {
+        "primary": "#28603E",
+        "comparator": "#424A40",
+        "secondary": "#586F45"
+      },
+      "example_svg": "examples/transformer-dapt/color-options/B-pine-sage.svg",
+      "example_png": "examples/transformer-dapt/color-options/B-pine-sage.png"
+    },
+    "ink-coral": {
+      "atlas_number": 6,
+      "name": "Midnight ink and coral",
+      "name_zh": "墨蓝—珊瑚",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0.25,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DAE6F2"
+            },
+            {
+              "offset": 0.48,
+              "color": "#FBF8F7"
+            },
+            {
+              "offset": 1,
+              "color": "#F3D4CF"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FAFCFF"
+            },
+            {
+              "offset": 0.43,
+              "color": "#E4EBF3"
+            },
+            {
+              "offset": 1,
+              "color": "#BACEE5"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F1EAF0"
+            },
+            {
+              "offset": 1,
+              "color": "#F6ECEA"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 1,
+          "y1": 0,
+          "x2": 0,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFBF8"
+            },
+            {
+              "offset": 0.6,
+              "color": "#F8E7E2"
+            },
+            {
+              "offset": 1,
+              "color": "#EABBB2"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#0B1C32"
+            },
+            {
+              "offset": 0.42,
+              "color": "#203851"
+            },
+            {
+              "offset": 1,
+              "color": "#3A678B"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#203851"
+            },
+            {
+              "offset": 0.5,
+              "color": "#59415E"
+            },
+            {
+              "offset": 1,
+              "color": "#84495B"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#223953"
+            },
+            {
+              "offset": 0.5,
+              "color": "#764361"
+            },
+            {
+              "offset": 1,
+              "color": "#A64D48"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#203851"
+            },
+            {
+              "offset": 0.5,
+              "color": "#2D415B"
+            },
+            {
+              "offset": 1,
+              "color": "#44435D"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#44435D"
+            },
+            {
+              "offset": 0.55,
+              "color": "#6D465B"
+            },
+            {
+              "offset": 1,
+              "color": "#84495B"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#84495B"
+            },
+            {
+              "offset": 0.5,
+              "color": "#9A4B51"
+            },
+            {
+              "offset": 1,
+              "color": "#A64D48"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#203851"
+            },
+            {
+              "offset": 0.5,
+              "color": "#71475B"
+            },
+            {
+              "offset": 1,
+              "color": "#A64D48"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#C0D3E9"
+            },
+            {
+              "offset": 0.5,
+              "color": "#EDE2EB"
+            },
+            {
+              "offset": 1,
+              "color": "#EEBEB5"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#E1EAF3"
+            },
+            {
+              "offset": 0.5,
+              "color": "#FAF4F2"
+            },
+            {
+              "offset": 1,
+              "color": "#EEDDD9"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#E5ECF4"
+            },
+            {
+              "offset": 0.5,
+              "color": "#FBF8F6"
+            },
+            {
+              "offset": 1,
+              "color": "#F4E3E0"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#D1C7C9",
+        "table-rule": "#DDD0CE",
+        "branch-start": "#203851",
+        "branch-end": "#A64D48",
+        "summary-rule": "#203851",
+        "note-rule": "#A64D48",
+        "header-shadow": "#553345",
+        "border": "#FFFFFF",
+        "highlight": "#E39787",
+        "text": "#202A39"
+      },
+      "data_accents": {
+        "primary": "#213C60",
+        "comparator": "#96373E",
+        "secondary": "#73516A"
+      },
+      "example_svg": "examples/transformer-dapt/color-options/C-ink-coral.svg",
+      "example_png": "examples/transformer-dapt/color-options/C-ink-coral.png"
+    },
+    "mulberry-lilac": {
+      "atlas_number": 7,
+      "name": "Mulberry and lilac",
+      "name_zh": "桑葚—丁香",
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FBF4F9"
+            },
+            {
+              "offset": 0.55,
+              "color": "#F9F5FF"
+            },
+            {
+              "offset": 1,
+              "color": "#F2F1FE"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F5E7F1"
+            },
+            {
+              "offset": 1,
+              "color": "#F8EDF7"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F0E8F9"
+            },
+            {
+              "offset": 1,
+              "color": "#EDE7F9"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F7F2FE"
+            },
+            {
+              "offset": 1,
+              "color": "#E6E6FB"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#572041"
+            },
+            {
+              "offset": 1,
+              "color": "#713152"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#713152"
+            },
+            {
+              "offset": 1,
+              "color": "#6D3971"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#6D3971"
+            },
+            {
+              "offset": 0.5,
+              "color": "#614585"
+            },
+            {
+              "offset": 1,
+              "color": "#504F94"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#572041"
+            },
+            {
+              "offset": 0.5,
+              "color": "#713152"
+            },
+            {
+              "offset": 1,
+              "color": "#733963"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#713152"
+            },
+            {
+              "offset": 0.55,
+              "color": "#6D3971"
+            },
+            {
+              "offset": 1,
+              "color": "#694180"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#6D3971"
+            },
+            {
+              "offset": 0.5,
+              "color": "#614585"
+            },
+            {
+              "offset": 1,
+              "color": "#504F94"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#572041"
+            },
+            {
+              "offset": 0.5,
+              "color": "#6D3971"
+            },
+            {
+              "offset": 1,
+              "color": "#504F94"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F0DFEC"
+            },
+            {
+              "offset": 0.53,
+              "color": "#EDE2F7"
+            },
+            {
+              "offset": 1,
+              "color": "#E1DFF7"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F7EEF4"
+            },
+            {
+              "offset": 0.52,
+              "color": "#F4EFF9"
+            },
+            {
+              "offset": 1,
+              "color": "#EFEFFC"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#F7F0F7"
+            },
+            {
+              "offset": 1,
+              "color": "#F3F2FC"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#CDBED4",
+        "table-rule": "#D9CFE3",
+        "branch-start": "#572041",
+        "branch-end": "#504F94",
+        "summary-rule": "#713152",
+        "note-rule": "#504F94",
+        "header-shadow": "#54364F",
+        "border": "#FFFFFF",
+        "highlight": "#AC9DE1",
+        "text": "#332235"
+      },
+      "data_accents": {
+        "primary": "#75254B",
+        "comparator": "#534881",
+        "secondary": "#694D74"
+      },
+      "example_svg": "examples/transformer-dapt/color-options/D-mulberry-lilac.svg",
+      "example_png": "examples/transformer-dapt/color-options/D-mulberry-lilac.png"
+    },
+    "navy-brick": {
+      "atlas_number": 8,
+      "name": "Navy and brick",
+      "name_zh": "深海蓝 × 砖红",
+      "reference": {
+        "ischemia_and_left_header": "#1A365D",
+        "bleeding_marker": "#C0392B",
+        "accent": "#B85D43",
+        "left_panel": "#F0F4F8",
+        "right_panel": "#FDF2F0"
+      },
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0.28,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DFEAF6"
+            },
+            {
+              "offset": 0.49,
+              "color": "#F8F7F6"
+            },
+            {
+              "offset": 1,
+              "color": "#F6DCD5"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FCFDFF"
+            },
+            {
+              "offset": 0.42,
+              "color": "#F0F4F8"
+            },
+            {
+              "offset": 1,
+              "color": "#CADBED"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FCFDFF"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F6F3F4"
+            },
+            {
+              "offset": 1,
+              "color": "#F1C9C0"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 1,
+          "y1": 0,
+          "x2": 0,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFCFC"
+            },
+            {
+              "offset": 0.48,
+              "color": "#FDF2F0"
+            },
+            {
+              "offset": 1,
+              "color": "#F1C9C0"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#0B1934"
+            },
+            {
+              "offset": 0.43,
+              "color": "#1A365D"
+            },
+            {
+              "offset": 1,
+              "color": "#346396"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#1A365D"
+            },
+            {
+              "offset": 0.48,
+              "color": "#503A57"
+            },
+            {
+              "offset": 1,
+              "color": "#813F50"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#3A3656"
+            },
+            {
+              "offset": 0.51,
+              "color": "#853C4D"
+            },
+            {
+              "offset": 1,
+              "color": "#C0392B"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#0B1934"
+            },
+            {
+              "offset": 0.4,
+              "color": "#1A365D"
+            },
+            {
+              "offset": 1,
+              "color": "#346396"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#1A365D"
+            },
+            {
+              "offset": 0.48,
+              "color": "#503A57"
+            },
+            {
+              "offset": 1,
+              "color": "#813F50"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#3A3656"
+            },
+            {
+              "offset": 0.5,
+              "color": "#853C4D"
+            },
+            {
+              "offset": 1,
+              "color": "#C0392B"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#1A365D"
+            },
+            {
+              "offset": 0.52,
+              "color": "#503A57"
+            },
+            {
+              "offset": 1,
+              "color": "#C0392B"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#CCDCEF"
+            },
+            {
+              "offset": 0.5,
+              "color": "#EDE5ED"
+            },
+            {
+              "offset": 1,
+              "color": "#F2C3BA"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#E9F0F9"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F8F7F6"
+            },
+            {
+              "offset": 1,
+              "color": "#F9E6E2"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#EFF4FA"
+            },
+            {
+              "offset": 0.54,
+              "color": "#F8F7F6"
+            },
+            {
+              "offset": 1,
+              "color": "#FAEEEA"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#DACCCF",
+        "table-rule": "#E5DBDD",
+        "branch-start": "#1A365D",
+        "branch-end": "#C0392B",
+        "summary-rule": "#1A365D",
+        "note-rule": "#B85D43",
+        "header-shadow": "#162D4D",
+        "border": "#FFFFFF",
+        "highlight": "#B85D43",
+        "row-highlight": "#CE8A79",
+        "text": "#1C2633"
+      },
+      "data_accents": {
+        "primary": "#1A365D",
+        "comparator": "#C0392B",
+        "secondary": "#B85D43"
+      },
+      "example_svg": "examples/transformer-dapt/reference-palettes/1-navy-brick.svg",
+      "example_png": "examples/transformer-dapt/reference-palettes/1-navy-brick.png"
+    },
+    "navy-amber": {
+      "atlas_number": 9,
+      "name": "Navy and amber",
+      "name_zh": "藏青 × 琥珀金棕",
+      "reference": {
+        "ischemia_and_left_header": "#2C3E50",
+        "bleeding_marker": "#C77C11",
+        "accent": "#D38B28",
+        "left_panel": "#F4F6F7",
+        "right_panel": "#FDF8F0"
+      },
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0.28,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DDE7EC"
+            },
+            {
+              "offset": 0.49,
+              "color": "#F9F8F5"
+            },
+            {
+              "offset": 1,
+              "color": "#F6E3BF"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FCFDFE"
+            },
+            {
+              "offset": 0.42,
+              "color": "#F4F6F7"
+            },
+            {
+              "offset": 1,
+              "color": "#CFDBE2"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FCFDFE"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F8F7F4"
+            },
+            {
+              "offset": 1,
+              "color": "#EEC989"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 1,
+          "y1": 0,
+          "x2": 0,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFC"
+            },
+            {
+              "offset": 0.64,
+              "color": "#FDF8F0"
+            },
+            {
+              "offset": 1,
+              "color": "#EEC989"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#142233"
+            },
+            {
+              "offset": 0.43,
+              "color": "#2C3E50"
+            },
+            {
+              "offset": 1,
+              "color": "#496681"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2C3E50"
+            },
+            {
+              "offset": 0.48,
+              "color": "#595061"
+            },
+            {
+              "offset": 1,
+              "color": "#79513F"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#3E4054"
+            },
+            {
+              "offset": 0.51,
+              "color": "#75513E"
+            },
+            {
+              "offset": 1,
+              "color": "#A3660E"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#142233"
+            },
+            {
+              "offset": 0.4,
+              "color": "#2C3E50"
+            },
+            {
+              "offset": 1,
+              "color": "#496681"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2C3E50"
+            },
+            {
+              "offset": 0.48,
+              "color": "#595061"
+            },
+            {
+              "offset": 1,
+              "color": "#79513F"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#3E4054"
+            },
+            {
+              "offset": 0.5,
+              "color": "#75513E"
+            },
+            {
+              "offset": 1,
+              "color": "#A3660E"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2C3E50"
+            },
+            {
+              "offset": 0.52,
+              "color": "#595061"
+            },
+            {
+              "offset": 1,
+              "color": "#A3660E"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#CAD9E2"
+            },
+            {
+              "offset": 0.5,
+              "color": "#EEE9DC"
+            },
+            {
+              "offset": 1,
+              "color": "#F4D39D"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#E7EEF2"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F9F8F5"
+            },
+            {
+              "offset": 1,
+              "color": "#F9EBD2"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#EEF3F6"
+            },
+            {
+              "offset": 0.54,
+              "color": "#F9F8F5"
+            },
+            {
+              "offset": 1,
+              "color": "#FAF1DF"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#DED7CB",
+        "table-rule": "#E8E3DB",
+        "branch-start": "#2C3E50",
+        "branch-end": "#C77C11",
+        "summary-rule": "#2C3E50",
+        "note-rule": "#D38B28",
+        "header-shadow": "#253342",
+        "border": "#FFFFFF",
+        "highlight": "#D38B28",
+        "row-highlight": "#FFFAF3",
+        "text": "#202830"
+      },
+      "data_accents": {
+        "primary": "#2C3E50",
+        "comparator": "#C77C11",
+        "secondary": "#D38B28"
+      },
+      "example_svg": "examples/transformer-dapt/reference-palettes/2-navy-amber.svg",
+      "example_png": "examples/transformer-dapt/reference-palettes/2-navy-amber.png"
+    },
+    "iron-steel": {
+      "atlas_number": 10,
+      "name": "Iron and steel blue",
+      "name_zh": "深铁灰 × 靛蓝",
+      "reference": {
+        "ischemia_and_left_header": "#2B2D42",
+        "bleeding_marker": "#4A6FA5",
+        "accent": "#4A6FA5",
+        "left_panel": "#EDF2F4",
+        "right_panel": "#F1F4F9"
+      },
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0.28,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DDE0EA"
+            },
+            {
+              "offset": 0.49,
+              "color": "#F7F8FA"
+            },
+            {
+              "offset": 1,
+              "color": "#DAE5F4"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FAFCFD"
+            },
+            {
+              "offset": 0.42,
+              "color": "#EDF2F4"
+            },
+            {
+              "offset": 1,
+              "color": "#C8CCD8"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FAFCFD"
+            },
+            {
+              "offset": 0.5,
+              "color": "#EFF3F6"
+            },
+            {
+              "offset": 1,
+              "color": "#C5D6EF"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 1,
+          "y1": 0,
+          "x2": 0,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FCFDFF"
+            },
+            {
+              "offset": 0.48,
+              "color": "#F1F4F9"
+            },
+            {
+              "offset": 1,
+              "color": "#C5D6EF"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#151729"
+            },
+            {
+              "offset": 0.43,
+              "color": "#2B2D42"
+            },
+            {
+              "offset": 1,
+              "color": "#565975"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2B2D42"
+            },
+            {
+              "offset": 0.48,
+              "color": "#3B425D"
+            },
+            {
+              "offset": 1,
+              "color": "#455678"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2C2D48"
+            },
+            {
+              "offset": 0.51,
+              "color": "#3A4B75"
+            },
+            {
+              "offset": 1,
+              "color": "#4A6FA5"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#151729"
+            },
+            {
+              "offset": 0.4,
+              "color": "#2B2D42"
+            },
+            {
+              "offset": 1,
+              "color": "#565975"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2B2D42"
+            },
+            {
+              "offset": 0.48,
+              "color": "#3B425D"
+            },
+            {
+              "offset": 1,
+              "color": "#455678"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2C2D48"
+            },
+            {
+              "offset": 0.5,
+              "color": "#3A4B75"
+            },
+            {
+              "offset": 1,
+              "color": "#4A6FA5"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#2B2D42"
+            },
+            {
+              "offset": 0.52,
+              "color": "#3B425D"
+            },
+            {
+              "offset": 1,
+              "color": "#4A6FA5"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#D1D4E0"
+            },
+            {
+              "offset": 0.5,
+              "color": "#E5E9F3"
+            },
+            {
+              "offset": 1,
+              "color": "#BDCEEA"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#E7E9F0"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F7F8FA"
+            },
+            {
+              "offset": 1,
+              "color": "#E5EDF7"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#EEF0F4"
+            },
+            {
+              "offset": 0.54,
+              "color": "#F7F8FA"
+            },
+            {
+              "offset": 1,
+              "color": "#ECF2FA"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#C9D0DB",
+        "table-rule": "#D9DEE6",
+        "branch-start": "#2B2D42",
+        "branch-end": "#4A6FA5",
+        "summary-rule": "#2B2D42",
+        "note-rule": "#4A6FA5",
+        "header-shadow": "#242537",
+        "border": "#FFFFFF",
+        "highlight": "#4A6FA5",
+        "row-highlight": "#8EAAD0",
+        "text": "#20232C"
+      },
+      "data_accents": {
+        "primary": "#2B2D42",
+        "comparator": "#4A6FA5",
+        "secondary": "#4A6FA5"
+      },
+      "example_svg": "examples/transformer-dapt/reference-palettes/4-iron-steel.svg",
+      "example_png": "examples/transformer-dapt/reference-palettes/4-iron-steel.png"
+    },
+    "indigo-berry": {
+      "atlas_number": 11,
+      "name": "Indigo and berry",
+      "name_zh": "深靛青 × 烟熏洋红",
+      "reference": {
+        "ischemia_and_left_header": "#343A60",
+        "bleeding_marker": "#A04668",
+        "accent": "#A04668",
+        "left_panel": "#F1F2F8",
+        "right_panel": "#FBF0F4"
+      },
+      "gradient_roles": {
+        "page-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0.28,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#DFE2F5"
+            },
+            {
+              "offset": 0.49,
+              "color": "#F9F5FA"
+            },
+            {
+              "offset": 1,
+              "color": "#F6D8E3"
+            }
+          ]
+        },
+        "left-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FAFAFF"
+            },
+            {
+              "offset": 0.42,
+              "color": "#F1F2F8"
+            },
+            {
+              "offset": 1,
+              "color": "#D0D4ED"
+            }
+          ]
+        },
+        "mid-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FAFAFF"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F6F1F6"
+            },
+            {
+              "offset": 1,
+              "color": "#EAC9DA"
+            }
+          ]
+        },
+        "right-wash": {
+          "x1": 1,
+          "y1": 0,
+          "x2": 0,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFAFD"
+            },
+            {
+              "offset": 0.48,
+              "color": "#FBF0F4"
+            },
+            {
+              "offset": 1,
+              "color": "#EAC9DA"
+            }
+          ]
+        },
+        "header-left": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#1B203D"
+            },
+            {
+              "offset": 0.43,
+              "color": "#343A60"
+            },
+            {
+              "offset": 1,
+              "color": "#625C91"
+            }
+          ]
+        },
+        "header-middle": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#343A60"
+            },
+            {
+              "offset": 0.48,
+              "color": "#544267"
+            },
+            {
+              "offset": 1,
+              "color": "#784568"
+            }
+          ]
+        },
+        "header-right": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#433957"
+            },
+            {
+              "offset": 0.51,
+              "color": "#723D65"
+            },
+            {
+              "offset": 1,
+              "color": "#A04668"
+            }
+          ]
+        },
+        "badge-purple": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#1B203D"
+            },
+            {
+              "offset": 0.4,
+              "color": "#343A60"
+            },
+            {
+              "offset": 1,
+              "color": "#625C91"
+            }
+          ]
+        },
+        "badge-wine": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#343A60"
+            },
+            {
+              "offset": 0.48,
+              "color": "#544267"
+            },
+            {
+              "offset": 1,
+              "color": "#784568"
+            }
+          ]
+        },
+        "badge-warm": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#433957"
+            },
+            {
+              "offset": 0.5,
+              "color": "#723D65"
+            },
+            {
+              "offset": 1,
+              "color": "#A04668"
+            }
+          ]
+        },
+        "icon-spectrum": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#343A60"
+            },
+            {
+              "offset": 0.52,
+              "color": "#544267"
+            },
+            {
+              "offset": 1,
+              "color": "#A04668"
+            }
+          ]
+        },
+        "conclusion-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#CCD0E9"
+            },
+            {
+              "offset": 0.5,
+              "color": "#EAE1F0"
+            },
+            {
+              "offset": 1,
+              "color": "#EDC2D2"
+            }
+          ]
+        },
+        "caution-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#E9EBF8"
+            },
+            {
+              "offset": 0.5,
+              "color": "#F9F5FA"
+            },
+            {
+              "offset": 1,
+              "color": "#F9E4EB"
+            }
+          ]
+        },
+        "footer-wash": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 0,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#EFF0FA"
+            },
+            {
+              "offset": 0.54,
+              "color": "#F9F5FA"
+            },
+            {
+              "offset": 1,
+              "color": "#FAECF1"
+            }
+          ]
+        },
+        "glass": {
+          "x1": 0,
+          "y1": 0,
+          "x2": 1,
+          "y2": 1,
+          "stops": [
+            {
+              "offset": 0,
+              "color": "#FFFFFF",
+              "opacity": 0.46
+            },
+            {
+              "offset": 1,
+              "color": "#FFFFFF",
+              "opacity": 0.23
+            }
+          ]
+        }
+      },
+      "solid_roles": {
+        "panel-rule": "#D9CCD7",
+        "table-rule": "#E4DBE3",
+        "branch-start": "#343A60",
+        "branch-end": "#A04668",
+        "summary-rule": "#343A60",
+        "note-rule": "#A04668",
+        "header-shadow": "#2B3050",
+        "border": "#FFFFFF",
+        "highlight": "#A04668",
+        "row-highlight": "#C388A0",
+        "text": "#222734"
+      },
+      "data_accents": {
+        "primary": "#343A60",
+        "comparator": "#A04668",
+        "secondary": "#A04668"
+      },
+      "example_svg": "examples/transformer-dapt/reference-palettes/5-indigo-berry.svg",
+      "example_png": "examples/transformer-dapt/reference-palettes/5-indigo-berry.png"
+    }
+  }
+}
