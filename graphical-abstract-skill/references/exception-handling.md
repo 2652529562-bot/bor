@@ -15,10 +15,10 @@
 
 | 异常 | 检测 | 降级动作 |
 |-|-|-|
-| `build_svg.py` 失败/无输入 | 脚本报错、result.json 无 entities | 手工编写结构化 SVG；记录用哪种方式生成 |
-| python-pptx/matplotlib 等库缺失 | import 报错 | SVG 用纯文本手写（不依赖第三方库）；导出用可用工具 |
+| `build_abstract.py` 失败/无输入 | 脚本报错、result.json 无 entities | 手工编写结构化 SVG；记录用哪种方式生成 |
+| `matplotlib` 等可选库缺失 | import 报错 | `build_abstract.py` / `export_editable_pptx.py` 均不依赖 `python-pptx` 或 `matplotlib`（仅需标准库 + `lxml`/`PIL`）；极端情况下手写 SVG |
 | 字体缺失 | 渲染文字变框/乱码 | 运行 `scripts/inspect_env.py` 查看 `fc-list` 可用字体；SVG 内声明回退字体栈；记录缺失字体 |
-| SVG→PNG/PDF 导出工具缺失 | `rsvg-convert`/`inkscape`/`cairosvg`/`chromium` 均不可用 | 保留 SVG 源文件，`status=partial`，`status_reason` 说明"仅有源文件、无位图导出件"；不伪造 PNG/PDF |
+| SVG→PNG/PDF 导出工具缺失 | `rsvg-convert`/`inkscape`/`cairosvg`/`libreoffice`/`chromium` 均不可用 | 保留 SVG 源文件，`status=partial`，`status_reason` 说明"仅有源文件、无位图导出件"；不伪造 PNG/PDF |
 | 分辨率/色彩空间不合规 | 核对 PNG 实际像素尺寸/DPI 元数据与目标要求；色彩空间需专门工具确认 | 记录实际参数与目标参数差距；未验证写 `not_verified`，不可宣称合规 |
 
 ## 3. 诚实红线（每次运行都检查）
