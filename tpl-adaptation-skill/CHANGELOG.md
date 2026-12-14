@@ -1,9 +1,16 @@
 # Changelog
 
-## 1.0.0 — 2026-12-14
+## 7.0.0
 
-- Simplified rewrite (v4): lean 3-step workflow (inspect → plan → visual QA) replacing the previous verbose binding instructions.
-- Template slot binding via `layout_index` / `layout` / `source_slide` / `from_slide` with automatic placeholder text and speaker-note transfer.
-- Deterministic OOXML engine (`deck.py`, pure lxml): preserves real slide masters, layouts, and theme bytes; `**bold**` → OOXML runs; `<a:normAutofit/>` textboxes; native tables and data-bound charts; proportional source-figure placement; automatic `notesMaster` injection when absent.
-- Render & audit (`render_and_audit.py`): LibreOffice PDF + Poppler PNGs + contact sheet + OpenCV pixel QA (graceful skip) + **lxml-based** geometry audit (overlap/clipping/masters/title-top spread) — no python-pptx runtime dependency.
-- End-to-end self-check (`self_test.py`): template fidelity, byte preservation, notes injection, blank-placeholder graceful skip, PDF/PNG export, and render verdict.
+- Restructured into a one-command build-first pipeline (`run_pipeline.py`): inspect → adapt → render → audit → unified `result.json`.
+- Zero `python-pptx` / `PyMuPDF` dependency: pure `lxml` + `zipfile` OOXML engine (`deck.py`) with byte-preserving master/layout/theme fidelity (SHA-256 verified).
+- Page-level evidence mapping (`sources` + `evidence_map`) and `change_records` / `uncertainty` in `result.json`, preserving `case.json` contract keys.
+- `adapter.py` plan normalization: field aliases (`source_deck`, `box`/`rect`, `col`, `speaker_notes`, `items`, `find`/`replace`, etc.).
+- Rich text `**bold**` → native OOXML bold runs with CJK East-Asian font fallback and CJK-aware auto-fit.
+- Native theme-inheriting textboxes, tables, and 6 chart types.
+- Render + audit: LibreOffice/pdftoppm → PDF/PNG + contact sheet; OOXML geometry, OpenCV pixel QA (graceful skip), pdftotext/pdffonts checks.
+- Robustness: missing figure assets are skipped with warnings (not fatal); orphaned template slide parts are removed.
+
+## 1.0.0 (v4)
+
+- Earlier python-pptx-based adaptation workflow (superseded).

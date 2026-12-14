@@ -1,0 +1,28 @@
+{
+  "template": "/input/template.pptx",
+  "starting_deck": "/input/starting.pptx",
+  "slides": [
+    {
+      "id": "cover",
+      "source_slide": 1,
+      "from_slide": 1,
+      "notes": "开场页：说明研究目标与结论",
+      "text": [
+        {"placeholder": 0, "paragraphs": "Bi-Layer Hydrogel Achieves **92.6%** Efficiency"},
+        {"placeholder": 1, "paragraphs": "模板与主题字节保持 · 证据可追溯"}
+      ]
+    },
+    {
+      "id": "results",
+      "layout_index": 2,
+      "title": "Variant B Raises Efficiency to **92.6%** (n=5)",
+      "source_ref": "paper.pdf#p1 (§1 Results)",
+      "figures": [
+        {"id": "fig1", "source": "/input/fig1.png", "source_ref": "paper.pdf#p1 (Figure 1)", "box": [0.6, 1.6, 5.8, 4.2]}
+      ],
+      "textboxes": [
+        {"box_in": [6.8, 1.6, 5.8, 4.2], "bullets": ["**效率:** +21.4 个百分点", "**保真:** 母版/版式/主题字节不变"]}
+      ]
+    }
+  ]
+}

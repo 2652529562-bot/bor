@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render PPTX via LibreOffice + pdftoppm, build contact_sheet.png, and run OpenCV + OOXML audits."""
+"""Render PPTX via LibreOffice + pdftoppm, build contact_sheet.png, and run pure-OOXML + OpenCV + pdftotext audits."""
 from __future__ import annotations
 
 import argparse
@@ -14,8 +14,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from deck import Package, inventory  # noqa: E402
+from deck import EMU, NS, Package, attr, resolve_shape_bounds, slide_tree, tag
 
 
 def digest(path: Path) -> str:
@@ -55,28 +54,80 @@ def make_contact_sheet(pngs: list[Path], out_path: Path, cols: int = 3) -> dict 
     return {"path": str(out_path), "pixel_size": [cw, ch]}
 
 
-def audit_geometry(slides, w_in, h_in) -> tuple[list[dict], list[str]]:
+def _shape_name_and_text(el) -> tuple[str, bool, bool]:
+    """Return (name, has_text, is_placeholder) for p:sp, p:pic, or p:graphicFrame."""
+    if el.tag == tag("p:sp"):
+        nv = el.find("p:nvSpPr/p:cNvPr", NS)
+        ph = el.find("p:nvSpPr/p:nvPr/p:ph", NS)
+        txt = "".join("".join(p.itertext()) for p in el.findall("p:txBody/a:p", NS)).strip()
+        return (attr(nv, "name", "Shape"), bool(txt), ph is not None)
+    if el.tag == tag("p:pic"):
+        nv = el.find("p:nvPicPr/p:cNvPr", NS)
+        return (attr(nv, "name", "Picture"), False, False)
+    if el.tag == tag("p:graphicFrame"):
+        nv = el.find("p:nvGraphicFramePr/p:cNvPr", NS)
+        return (attr(nv, "name", "GraphicFrame"), False, False)
+    return ("Element", False, False)
+
+
+def _has_notes_text(pkg: Package, slide_part: str) -> bool:
+    note_part = pkg.related(slide_part, "notesSlide")
+    if not note_part or note_part not in pkg.parts:
+        return False
+    tree = slide_tree(pkg.read(note_part))
+    if tree is None:
+        return False
+    for sh in tree.findall("p:sp", NS):
+        ph = sh.find("p:nvSpPr/p:nvPr/p:ph", NS)
+        if ph is not None and ph.get("type") == "body":
+            txt = "".join("".join(p.itertext()) for p in sh.findall("p:txBody/a:p", NS)).strip()
+            if txt:
+                return True
+    return False
+
+
+def audit_geometry(pkg: Package) -> tuple[list[dict], list[str], Counter, float]:
+    w_in = pkg.width / EMU
+    h_in = pkg.height / EMU
     slide_area = max(0.1, w_in * h_in)
     per_slide = []
     warns = []
-    for idx, slide in enumerate(slides, 1):
+    masters = Counter()
+    title_tops = []
+
+    for idx, (_, _, part) in enumerate(pkg.slides, 1):
+        layout = pkg.related(part, "slideLayout")
+        master = pkg.related(layout, "slideMaster") if layout else None
+        if master:
+            masters[master] += 1
+        doc = pkg.read(part)
+        tree = slide_tree(doc)
         boxes = []
         clipped = []
         overlaps = []
-        for sh in slide.get("shapes", []):
-            b = sh.get("bounds_in")
-            if not b or len(b) < 4 or None in b:
-                continue
-            x, y, w, h = [float(v) for v in b[:4]]
-            name = sh.get("name") or f"shape_{sh.get('shape_id', idx)}"
-            if x < -0.05 or y < -0.05 or x + w > w_in + 0.05 or y + h > h_in + 0.05:
-                clipped.append(name)
-            has_txt = bool((sh.get("text") or "").strip())
-            is_placeholder = sh.get("placeholder") is not None
-            if is_placeholder and not has_txt:
-                continue
-            if (w * h) < 0.70 * slide_area and (has_txt or sh.get("placeholder_type") in ("pic", "chart", "tbl")):
-                boxes.append((name, x, y, w, h))
+        slide_text_chars = 0
+
+        if tree is not None:
+            for sh in list(tree):
+                if sh.tag not in (tag("p:sp"), tag("p:pic"), tag("p:graphicFrame")):
+                    continue
+                b = resolve_shape_bounds(pkg, part, sh)
+                name, has_txt, is_ph = _shape_name_and_text(sh)
+                if sh.tag == tag("p:sp"):
+                    slide_text_chars += len("".join("".join(p.itertext()) for p in sh.findall("p:txBody/a:p", NS)).strip())
+                    ph = sh.find("p:nvSpPr/p:nvPr/p:ph", NS)
+                    if idx > 1 and ph is not None and ph.get("type") in ("title", "ctrTitle") and b is not None:
+                        title_tops.append(round(b[1], 2))
+                if b is None:
+                    continue
+                x, y, w, h = b
+                if x < -0.05 or y < -0.05 or x + w > w_in + 0.05 or y + h > h_in + 0.05:
+                    clipped.append(name)
+                if is_ph and not has_txt:
+                    continue
+                if (w * h) < 0.70 * slide_area and (has_txt or sh.tag != tag("p:sp")):
+                    boxes.append((name, x, y, w, h))
+
         for i in range(len(boxes)):
             n1, x1, y1, w1, h1 = boxes[i]
             for j in range(i + 1, len(boxes)):
@@ -89,8 +140,16 @@ def audit_geometry(slides, w_in, h_in) -> tuple[list[dict], list[str]]:
             warns.append(f"Slide {idx}: shape overlap(s): {overlaps[:3]}")
         if clipped:
             warns.append(f"Slide {idx}: clipped shape(s): {clipped[:3]}")
-        per_slide.append({"page": idx, "overlaps": overlaps, "clipped": clipped, "notes_present": bool(slide.get("notes_part"))})
-    return per_slide, warns
+        per_slide.append({
+            "page": idx,
+            "overlaps": overlaps,
+            "clipped": clipped,
+            "pptx_text_chars": slide_text_chars,
+            "notes_present": _has_notes_text(pkg, part),
+        })
+
+    title_spread = round(max(title_tops) - min(title_tops), 2) if len(title_tops) >= 2 else 0.0
+    return per_slide, warns, masters, title_spread
 
 
 def main() -> int:
@@ -106,32 +165,44 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     report_path = args.out_report or (out_dir / "render_audit.json")
 
+    pkg = Package(src)
+    n_slides = len(pkg.slides)
+
     office = shutil.which("libreoffice") or shutil.which("soffice")
     pdftoppm = shutil.which("pdftoppm")
     if not office or not pdftoppm:
-        print("[FAIL] libreoffice or pdftoppm unavailable", file=sys.stderr)
-        return 2
-
-    pkg = Package(str(src))
-    inv = inventory(pkg)
-    n_slides = len(inv["slides"])
-    w_in, h_in = inv["size_in"]
-    layout_master = {l["part"]: l["master"] for l in inv["layouts"]}
-    masters = Counter(layout_master.get(s["layout"], "?") for s in inv["slides"])
-    title_tops = []
-    for s in inv["slides"][1:]:
-        for sh in s.get("shapes", []):
-            if sh.get("placeholder_type") in ("title", "ctrTitle") and sh.get("bounds_in"):
-                title_tops.append(round(float(sh["bounds_in"][1]), 2))
-                break
-    title_spread = round(max(title_tops) - min(title_tops), 2) if len(title_tops) >= 2 else 0.0
+        geom_checks, warns, masters, title_spread = audit_geometry(pkg)
+        missing = [name for name, bin_p in (("libreoffice", office), ("pdftoppm", pdftoppm)) if not bin_p]
+        warns.append(f"Renderer unavailable ({', '.join(missing)}); PDF/PNG visual audit skipped")
+        rep = {
+            "verdict": "WARN",
+            "pptx": str(src),
+            "pdf": None,
+            "slides_total": n_slides,
+            "masters_used": dict(masters),
+            "title_top_spread_in": title_spread,
+            "pdf_fonts": [],
+            "pdf_page_text_chars": [],
+            "contact_sheet": None,
+            "geometry_checks": geom_checks,
+            "pixel_qa": [],
+            "errors": [],
+            "warnings": warns,
+        }
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"verdict": "WARN", "slides_total": n_slides, "pdf": None, "warnings": warns}, ensure_ascii=False, indent=2))
+        return 0
 
     pdf_path = out_dir / f"{src.stem}.pdf"
     with tempfile.TemporaryDirectory(prefix="tpl-render-") as td:
         prof = Path(td) / "profile"
         exp = Path(td) / "exp"
         exp.mkdir()
-        proc = subprocess.run([office, f"-env:UserInstallation={prof.as_uri()}", "--headless", "--convert-to", "pdf:impress_pdf_Export", "--outdir", str(exp), str(src)], capture_output=True, text=True, timeout=120)
+        proc = subprocess.run(
+            [office, f"-env:UserInstallation={prof.as_uri()}", "--headless", "--convert-to", "pdf:impress_pdf_Export", "--outdir", str(exp), str(src)],
+            capture_output=True, text=True, timeout=120,
+        )
         fresh = exp / f"{src.stem}.pdf"
         if proc.returncode != 0 or not fresh.is_file():
             print(f"[FAIL] LibreOffice export failed: {proc.stderr}", file=sys.stderr)
@@ -146,7 +217,7 @@ def main() -> int:
     pngs = []
     pixel_qa = []
     errors = []
-    geom_checks, warns = audit_geometry(inv["slides"], w_in, h_in)
+    geom_checks, warns, masters, title_spread = audit_geometry(pkg)
 
     if len(raws) != n_slides:
         errors.append(f"PDF page count {len(raws)} != PPTX slide count {n_slides}")
@@ -170,8 +241,21 @@ def main() -> int:
                 errors.append(f"Slide {idx}: rendered PNG appears blank")
             if clipped_px:
                 warns.append(f"Slide {idx}: possible edge clipping (edge_ink={edge_ink:.4f})")
-        except Exception:
-            pass
+        except Exception as exc:
+            warns.append(f"Slide {idx}: OpenCV pixel QA skipped ({exc})")
+
+    pdf_page_chars = []
+    pdftotext = shutil.which("pdftotext")
+    if pdftotext:
+        pt = subprocess.run([pdftotext, "-enc", "UTF-8", str(pdf_path), "-"], capture_output=True, timeout=30)
+        if pt.returncode == 0:
+            raw_pgs = pt.stdout.decode("utf-8", "replace").split("\f")
+            if raw_pgs and not raw_pgs[-1].strip():
+                raw_pgs.pop()
+            pdf_page_chars = [len(pg.strip()) for pg in raw_pgs]
+            for gc, pchars in zip(geom_checks, pdf_page_chars):
+                if gc["pptx_text_chars"] > 0 and pchars == 0:
+                    warns.append(f"Slide {gc['page']}: PPTX has text ({gc['pptx_text_chars']} chars) but pdftotext extracted 0 chars")
 
     fonts = []
     if shutil.which("pdffonts"):
@@ -191,6 +275,7 @@ def main() -> int:
         "masters_used": dict(masters),
         "title_top_spread_in": title_spread,
         "pdf_fonts": sorted(set(fonts)),
+        "pdf_page_text_chars": pdf_page_chars,
         "contact_sheet": contact,
         "geometry_checks": geom_checks,
         "pixel_qa": pixel_qa,
@@ -200,7 +285,7 @@ def main() -> int:
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"verdict": verdict, "slides_total": n_slides, "pdf": str(pdf_path), "contact_sheet": contact["path"] if contact else None, "errors": errors, "warnings": warns}, ensure_ascii=False, indent=2))
-    return 0
+    return 2 if verdict == "FAIL" else 0
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Multi-backend PDF intake (pdftotext -> pdfplumber -> pypdf), page PNG rendering, and figure cropping."""
+"""Multi-backend PDF intake (pdftotext -> pypdf -> optional pdfplumber), anchor extraction, PNG rendering, and cropping."""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +22,8 @@ def sha256_file(path: Path) -> str:
 
 
 def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages: int = 12) -> dict:
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"PDF not found: {pdf_path}")
     work_dir.mkdir(parents=True, exist_ok=True)
     stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", pdf_path.stem)
     pages_text: list[str] = []
@@ -40,21 +42,21 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
 
     if not pages_text:
         try:
-            import pdfplumber
-            with pdfplumber.open(str(pdf_path)) as pdf:
-                cand = [pg.extract_text() or "" for pg in pdf.pages]
-            if any(t.strip() for t in cand):
-                pages_text = cand
-                backend = "pdfplumber"
+            from pypdf import PdfReader
+            reader = PdfReader(str(pdf_path))
+            pages_text = [pg.extract_text() or "" for pg in reader.pages]
+            backend = "pypdf"
         except Exception:
             pass
 
     if not pages_text:
         try:
-            from pypdf import PdfReader
-            reader = PdfReader(str(pdf_path))
-            pages_text = [pg.extract_text() or "" for pg in reader.pages]
-            backend = "pypdf"
+            import pdfplumber
+            with pdfplumber.open(str(pdf_path)) as pdf:
+                cand = [pg.extract_text() or "" for pg in pdf.pages]
+            if cand:
+                pages_text = cand
+                backend = "pdfplumber"
         except Exception:
             pass
 
@@ -64,11 +66,30 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
     ]
 
     anchors = []
+    section_anchors = []
     for p_obj in full_pages:
+        pg_num = p_obj["pdf_page"]
         for line in p_obj["text"].splitlines():
-            m = re.match(r"^\s*(Figure|Fig\.|Table)\s+(\d+[A-Za-z]?)\b", line.strip(), re.I)
+            s_line = line.strip()
+            if not s_line:
+                continue
+            m = re.match(r"^(Figure|Fig\.|Table|图|表)\s*(\d+[A-Za-z]?)\b", s_line, re.I)
             if m:
-                anchors.append({"pdf_page": p_obj["pdf_page"], "label": f"{m.group(1)} {m.group(2)}", "caption_preview": line.strip()[:180]})
+                lbl = f"{m.group(1)} {m.group(2)}"
+                anchors.append({
+                    "pdf_page": pg_num,
+                    "label": lbl,
+                    "source_locator": f"{pdf_path.name}#p{pg_num} ({lbl})",
+                    "caption_preview": s_line[:180],
+                })
+                continue
+            ms = re.match(r"^(?:(\d+(?:\.\d+)?)\s+[A-Z\u4e00-\u9fff].{2,60}|(Abstract|Introduction|Methods|Results|Discussion|Conclusion|References|摘要|引言|方法|结果|讨论|结论))$", s_line)
+            if ms and len(s_line) <= 80:
+                section_anchors.append({
+                    "pdf_page": pg_num,
+                    "heading": s_line,
+                    "source_locator": f"{pdf_path.name}#p{pg_num} (§{s_line[:40]})",
+                })
 
     rendered_pages = []
     pdftoppm = shutil.which("pdftoppm")
@@ -83,21 +104,67 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
             if m_pg:
                 rendered_pages.append({"pdf_page": int(m_pg.group(1)), "png": str(img_p), "dpi": dpi})
 
+    ocr_recommended = bool(full_pages) and all(pg["status"] == "needs_ocr" for pg in full_pages)
+    needs_ocr_pages = [pg["pdf_page"] for pg in full_pages if pg["status"] == "needs_ocr"]
+    warnings = ["WARN: all pages yielded <30 chars (blank or scanned PDF; OCR recommended)"] if ocr_recommended else []
+    pdf_sha = sha256_file(pdf_path)
+
     text_out = work_dir / f"pdf_text_{stem}.json"
-    text_out.write_text(json.dumps({"file": str(pdf_path), "sha256": sha256_file(pdf_path), "backend": backend, "pages": full_pages}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {
+    text_out.write_text(json.dumps({
         "file": str(pdf_path),
-        "sha256": sha256_file(pdf_path),
+        "sha256": pdf_sha,
+        "backend": backend,
+        "ocr_recommended": ocr_recommended,
+        "needs_ocr_pages": needs_ocr_pages,
+        "warnings": warnings,
+        "figure_anchors": anchors,
+        "section_anchors": section_anchors,
+        "pages": full_pages,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    manifest_path = work_dir / "intake-manifest.json"
+    manifest = {"pdfs": []}
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {"pdfs": []}
+    entry = {
+        "file": str(pdf_path),
+        "name": pdf_path.name,
+        "sha256": pdf_sha,
         "backend": backend,
         "page_count": len(full_pages),
+        "ocr_recommended": ocr_recommended,
+        "needs_ocr_pages": needs_ocr_pages,
+        "warnings": warnings,
         "text_json": str(text_out),
         "figure_anchors": anchors,
+        "section_anchors": section_anchors,
+    }
+    manifest["pdfs"] = [x for x in manifest.get("pdfs", []) if x.get("file") != str(pdf_path)] + [entry]
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "file": str(pdf_path),
+        "sha256": pdf_sha,
+        "backend": backend,
+        "page_count": len(full_pages),
+        "ocr_recommended": ocr_recommended,
+        "needs_ocr_pages": needs_ocr_pages,
+        "warnings": warnings,
+        "text_json": str(text_out),
+        "intake_manifest": str(manifest_path),
+        "figure_anchors": anchors,
+        "section_anchors": section_anchors,
         "rendered_pages": rendered_pages,
     }
 
 
 def crop_pdf(pdf_path: Path, page: int, bbox_norm: list[float], out_png: Path, dpi: int = 200) -> dict:
     from PIL import Image
+    if page < 1:
+        raise ValueError(f"page must be >= 1, got {page}")
     if len(bbox_norm) != 4:
         raise ValueError("bbox must be x0,y0,x1,y1 in normalized [0,1] coordinates")
     x0, y0, x1, y1 = bbox_norm
@@ -109,10 +176,10 @@ def crop_pdf(pdf_path: Path, page: int, bbox_norm: list[float], out_png: Path, d
     out_png.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
         pref = Path(td) / "pg"
-        subprocess.run([pdftoppm, "-png", "-r", str(dpi), "-f", str(page), "-l", str(page), str(pdf_path), str(pref)], check=True, timeout=60)
+        proc = subprocess.run([pdftoppm, "-png", "-r", str(dpi), "-f", str(page), "-l", str(page), str(pdf_path), str(pref)], capture_output=True, text=True, timeout=60)
         imgs = sorted(Path(td).glob("pg-*.png"))
-        if not imgs:
-            raise RuntimeError(f"pdftoppm produced no image for page {page}")
+        if proc.returncode != 0 or not imgs:
+            raise ValueError(f"pdftoppm produced no image for page {page}")
         with Image.open(imgs[0]) as im:
             w, h = im.size
             crop_box = (int(round(x0 * w)), int(round(y0 * h)), int(round(x1 * w)), int(round(y1 * h)))
@@ -136,13 +203,17 @@ def main() -> int:
     p2.add_argument("--out", type=Path, required=True)
     p2.add_argument("--dpi", type=int, default=200)
     args = ap.parse_args()
-    if args.cmd == "extract":
-        res = extract_pdf(args.pdf, args.work_dir, dpi=args.dpi)
-    else:
-        bbox = [float(v.strip()) for v in args.bbox.split(",")]
-        res = crop_pdf(args.pdf, args.page, bbox, args.out, dpi=args.dpi)
-    print(json.dumps(res, ensure_ascii=False, indent=2))
-    return 0
+    try:
+        if args.cmd == "extract":
+            res = extract_pdf(args.pdf, args.work_dir, dpi=args.dpi)
+        else:
+            bbox = [float(v.strip()) for v in args.bbox.split(",")]
+            res = crop_pdf(args.pdf, args.page, bbox, args.out, dpi=args.dpi)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"intake: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
