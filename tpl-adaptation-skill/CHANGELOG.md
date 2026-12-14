@@ -1,12 +1,9 @@
 # Changelog
 
-## 1.0.0 — 2026-12-13
+## 1.0.0 — 2026-12-14
 
-- Initial release of academic presentation template & layout adaptation Skill.
-- Template inventory (`adapter.py inspect`): canvas dimensions, layouts, master/theme, editable slot IDs, footer/logo positions, title/body capacity.
-- Per-page mapping plan: claim, audience purpose, layout, evidence IDs, speaking time, presenter text; transfer of unchanged statements from starting XML slots.
-- Native OOXML adaptation (`deck.py`, pure lxml): shared target master/layout/theme bytes preserved; source PNG fit proportionally; notesMaster auto-handling when absent.
-- Render & audit (`render_and_audit.py`): LibreOffice PDF + pdftoppm page PNGs + contact sheet + OpenCV pixel QA (graceful skip) + OOXML geometry checks (overlap/clipping/typeface).
-- Template-fidelity verification (`adapter.py verify`): slide count, layout connections, master registration, theme, notes, editable slots, evidence links.
-- 1-command build-first pipeline (`run_pipeline.py`) with non-blocking advisory audits.
-- End-to-end red-team self-test (`self_test.py`) covering 16:9→4:3 migration, notes preservation, source-figure byte/ratio fidelity, and failure cases.
+- Simplified rewrite (v4): lean 3-step workflow (inspect → plan → visual QA) replacing the previous verbose binding instructions.
+- Template slot binding via `layout_index` / `layout` / `source_slide` / `from_slide` with automatic placeholder text and speaker-note transfer.
+- Deterministic OOXML engine (`deck.py`, pure lxml): preserves real slide masters, layouts, and theme bytes; `**bold**` → OOXML runs; `<a:normAutofit/>` textboxes; native tables and data-bound charts; proportional source-figure placement; automatic `notesMaster` injection when absent.
+- Render & audit (`render_and_audit.py`): LibreOffice PDF + Poppler PNGs + contact sheet + OpenCV pixel QA (graceful skip) + **lxml-based** geometry audit (overlap/clipping/masters/title-top spread) — no python-pptx runtime dependency.
+- End-to-end self-check (`self_test.py`): template fidelity, byte preservation, notes injection, blank-placeholder graceful skip, PDF/PNG export, and render verdict.

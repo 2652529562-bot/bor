@@ -1,44 +1,48 @@
 ---
 name: academic-presentation-template-adaptation
-description: Adapt academic presentations and research material into a supplied editable PowerPoint template. Use for moving a starting deck to a different real theme, master or page layout, filling native placeholders, fitting source figures without distortion, and validating page-specific evidence, notes and exports.
+description: Adapt academic presentations and research material into a supplied editable PowerPoint (.pptx/.potx) template while preserving real slide masters, layouts, theme bytes, native placeholders, figures, charts, tables, and speaker notes.
 ---
 
 # Academic PowerPoint Template Adaptation
 
-Read the case brief and its actual editable template before deciding how to restructure the presentation. Keep audience, slide count, speaking duration, required content and original output contract in view. In Harbor read `/input/case.json` and task.md, use `/app/work` for intermediate material, and place the requested editable deck, actual previews, evidence and `result.json` in `/app/output`. Inspect the listed environment resources before selecting a builder or renderer.
+Adapt research papers or starting decks into the supplied editable template, preserving the exact audience, language, slide count, master/layout/theme bytes, and `case.json` output contract.
 
-## Bind content to the template
+Use the directory containing this file as `SKILL_DIR`. Work under `/app/work` and place final deliverables in `/app/output`.
 
-1. Inventory the target template and starting PPTX separately using `adapter.py inspect`. Note actual canvas dimensions, layouts, master and theme, editable slot IDs, reused footer/logo positions, title and body capacity. Work on a copy. A similar-looking deck satisfies the template only when the target master and layout relationship is real. Choose each page type from the existing native layouts.
-2. Build a per-page mapping. For each page record its claim, audience purpose, layout, evidence IDs, speaking time and actual presenter text. Compare with the starting deck and cover required editable text, figures, labels, notes and any editable tables or charts. Transfer unchanged statements from the starting XML slots when adapting format. Make any intentional change explicit in the plan and change record. Read source files for claim, numerical values, units, comparison group, uncertainty, panel label and citation location. A page-level reference should include the relevant figure, table or passage, and keep a necessary caveat visible.
-3. Use [the template workbench](references/template.md) to apply the plan and reopen it for verification. With the helper, shared target master, layout and theme bytes stay intact. Fit a source PNG proportionally inside its assigned box. For native charts, tables, placeholders with complex editable content, or inline styles required by the case, use the available application or PPTX authoring library to preserve that content. Record explicit fallbacks for missing layouts, deleted objects or broken assets. Reflow inside the template, split only when slide count permits, and shorten only where scientific meaning and scope remain intact.
-
-## Render and verify the deliverable
-
-- Verify the actual emitted slide count, layout connections, master registration, theme, presenter notes, editable slots and evidence links. Compare the same input source version and checked contents with the starting deck. Track real changes, unresolved ambiguities and the actual outputs. A correct package check is one part of delivery.
-- Export the final file through an available office renderer. Rasterize all PDF pages at the review size and inspect them. Check typeface substitutions and clipped text, figures and axes, footers, figure references, page order and slide-level claims against the editable deck. Compare PDF page count and canvas proportion to the actual saved PPTX. Preserve the export command, version, output hashes and any fault. Use native workbook or slide charts only where the required editability can be confirmed.
-- Populate `result.json` from the case's original `case_id` and `output_contract`, preserving keys and types. Reference existing editable files, the actual exports, source locators and known limits. If a renderer or font is unavailable, retain usable output and report what the missing dependency prevented. Save a valid partial promptly when source, template or evaluation constraints prevent a complete delivery.
-
-## 1-Command Build-First Pipeline & Tooling
+## 1. Inspect Template, Starting Deck & Paper
 
 ```bash
-# 1. Extract paper PDF & crop original bitmap figures when needed:
-python3 "$SKILL_DIR/scripts/intake.py" extract /input/paper.pdf --work-dir /app/work
-python3 "$SKILL_DIR/scripts/intake.py" crop /input/paper.pdf --page 3 --bbox 0.08,0.12,0.92,0.52 --out /app/work/fig3.png
-
-# 2. Inspect target template and starting deck slots:
 python3 "$SKILL_DIR/scripts/adapter.py" inspect /input/template.pptx --audit /app/work/template.json
 python3 "$SKILL_DIR/scripts/adapter.py" inspect /input/starting.pptx --audit /app/work/starting.json
+python3 "$SKILL_DIR/scripts/intake.py" extract /input/paper.pdf --work-dir /app/work
+python3 "$SKILL_DIR/scripts/intake.py" crop /input/paper.pdf --page 3 --bbox 0.08,0.12,0.92,0.52 --out /app/work/fig3.png
+```
 
-# 3. Run 1-command Build-First non-blocking pipeline (adapt -> LibreOffice/Poppler/OpenCV render_and_audit -> verify -> result.json):
+Note the template's `size_in`, `layouts` (1-based `index`, `part`, placeholder `idx`), and `slides` (`position`, `shape_id`, `placeholder`).
+
+## 2. Author Compact `plan.json` & Run 1-Command Pipeline
+
+Consult [references/template.md](references/template.md) for the exact `plan.json` schema. Map each slide using either:
+- **`layout_index`** (1-based) or **`layout`** (`"ppt/slideLayouts/slideLayoutN.xml"`): instantiates a clean slide from that template layout, preserving all native placeholders (including footer/date/slide number).
+- **`source_slide`** (1-based): clones an existing slide in the target template (useful when reusing a styled template page).
+- Optional **`from_slide`** (1-based in `starting_deck`): transfers text via `from_placeholder`/`from_shape_id` and speaker `notes` automatically.
+
+### Academic Craft & Template Discipline
+- **Action Titles**: Title every content slide with a takeaway sentence (*"Variant B raises efficiency to 92.6%"*), not a bare topic label.
+- **Rich Text & Auto-Fit**: Use `**bold**` inside placeholder `paragraphs`, `textboxes` (`bullets`), or `tables` for focal cues (`deck.py` converts `**...**` into native OOXML bold runs while keeping template fonts/colors, and enables `<a:normAutofit/>` on textboxes).
+- **Clean Layout**: Fill native placeholders before adding `textboxes`; fit source `figures` (`PNG`/`JPEG`) proportionally inside `box_in`; use native `tables` and `charts` (`column`/`bar`/`line`) when exact values exist; move detailed nuance into speaker `notes`.
+
+```bash
 python3 "$SKILL_DIR/scripts/run_pipeline.py" --plan /app/work/plan.json --out-dir /app/output --case /input/case.json --dpi 120
 ```
 
-- Missing `notesMaster` in the target template is handled automatically by `deck.note_master()` without blocking adaptation.
-- Inspect `/app/output/preview/contact_sheet.png` and `/app/output/render-audit.json` (`shape_overlaps`, `clipped`, `pixel_qa`, `pdf_fonts`, `masters_used`, `title_top_spread_in`) before finalizing.
+This single command builds `/app/output/adapted.pptx` (auto-injecting `notesMaster` if missing), renders PDF/PNGs + `preview/contact_sheet.png`, runs OpenCV/OOXML audits (`render-audit.json`, `template-fidelity.json`), and writes `result.json` preserving all `case.json` contract keys.
+
+## 3. Visual QA & Focused Repair
+
+Inspect `/app/output/preview/contact_sheet.png`, `preview/slide-*.png`, and `/app/output/render-audit.json` (`overlaps`, `clipped`, `pixel_qa`, `pdf_fonts`, `masters_used`, `title_top_spread_in`). Fix any clipping, overlap, or layout mismatch in `plan.json` and re-run `run_pipeline.py` (max 2 repair passes).
 
 ## Multi-Model Module Adaptation
-
-1. **Paper Extraction & Evidence Anchoring (`intake.py`)**: Use long-context reasoning models (e.g., Gemini 2.5 Pro, Claude Sonnet, DeepSeek-R1) to extract exact quotes, units, figure locators, and crop bounding boxes.
-2. **Template Slot Binding & Plan Authoring (`adapter.py` / `run_pipeline.py`)**: Use low-hallucination structured instruction models (e.g., DeepSeek-V3, Qwen2.5-Coder, GPT-4o-mini) to map `from_placeholder`/`from_shape_id` and `layout` slots from `template.json` without altering master/layout/theme bytes.
-3. **Batch Consistency & Visual Audit (`render_and_audit.py` + `contact_sheet.png`)**: Use multimodal vision models (Gemini Pro Vision, Claude Sonnet Vision, GPT-4o) alongside OpenCV `pixel_qa` and OOXML geometry checks to eliminate overlap, clipping, and font substitution.
+1. **Paper & Figure Extraction (`intake.py`)**: Long-context reasoning models (Gemini 2.5 Pro, DeepSeek-R1, Claude Sonnet) extract key claims, numbers, and figure crop boxes.
+2. **Template Slot Binding (`plan.json` -> `run_pipeline.py`)**: Fast structured-output models (DeepSeek-V3, Qwen2.5-Coder, GPT-4o-mini) map `layout_index`/`source_slide`, placeholders, `**bold**` bullets, tables/charts, and notes.
+3. **Batch Visual Consistency Audit (`contact_sheet.png` + `render-audit.json`)**: Vision models (Gemini Pro Vision, Claude Sonnet Vision, GPT-4o) verify alignment, font consistency, and zero overlap.

@@ -14,6 +14,9 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deck import Package, inventory  # noqa: E402
+
 
 def digest(path: Path) -> str:
     h = hashlib.sha256()
@@ -52,26 +55,28 @@ def make_contact_sheet(pngs: list[Path], out_path: Path, cols: int = 3) -> dict 
     return {"path": str(out_path), "pixel_size": [cw, ch]}
 
 
-def audit_geometry(prs) -> tuple[list[dict], list[str]]:
-    EMU = 914400.0
-    w_in = prs.slide_width / EMU
-    h_in = prs.slide_height / EMU
+def audit_geometry(slides, w_in, h_in) -> tuple[list[dict], list[str]]:
     slide_area = max(0.1, w_in * h_in)
     per_slide = []
     warns = []
-    for idx, slide in enumerate(prs.slides, 1):
+    for idx, slide in enumerate(slides, 1):
         boxes = []
         clipped = []
         overlaps = []
-        for sh in slide.shapes:
-            if sh.left is None or sh.top is None or sh.width is None or sh.height is None:
+        for sh in slide.get("shapes", []):
+            b = sh.get("bounds_in")
+            if not b or len(b) < 4 or None in b:
                 continue
-            x, y, w, h = sh.left / EMU, sh.top / EMU, sh.width / EMU, sh.height / EMU
+            x, y, w, h = [float(v) for v in b[:4]]
+            name = sh.get("name") or f"shape_{sh.get('shape_id', idx)}"
             if x < -0.05 or y < -0.05 or x + w > w_in + 0.05 or y + h > h_in + 0.05:
-                clipped.append(sh.name)
-            has_txt = sh.has_text_frame and bool(sh.text_frame.text.strip())
-            if (w * h) < 0.70 * slide_area and (has_txt or sh.shape_type != 1):
-                boxes.append((sh.name, x, y, w, h))
+                clipped.append(name)
+            has_txt = bool((sh.get("text") or "").strip())
+            is_placeholder = sh.get("placeholder") is not None
+            if is_placeholder and not has_txt:
+                continue
+            if (w * h) < 0.70 * slide_area and (has_txt or sh.get("placeholder_type") in ("pic", "chart", "tbl")):
+                boxes.append((name, x, y, w, h))
         for i in range(len(boxes)):
             n1, x1, y1, w1, h1 = boxes[i]
             for j in range(i + 1, len(boxes)):
@@ -84,7 +89,7 @@ def audit_geometry(prs) -> tuple[list[dict], list[str]]:
             warns.append(f"Slide {idx}: shape overlap(s): {overlaps[:3]}")
         if clipped:
             warns.append(f"Slide {idx}: clipped shape(s): {clipped[:3]}")
-        per_slide.append({"page": idx, "overlaps": overlaps, "clipped": clipped, "notes_present": bool(slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip())})
+        per_slide.append({"page": idx, "overlaps": overlaps, "clipped": clipped, "notes_present": bool(slide.get("notes_part"))})
     return per_slide, warns
 
 
@@ -107,11 +112,18 @@ def main() -> int:
         print("[FAIL] libreoffice or pdftoppm unavailable", file=sys.stderr)
         return 2
 
-    from pptx import Presentation
-    prs = Presentation(str(src))
-    n_slides = len(prs.slides)
-    masters = Counter(str(s.slide_layout.slide_master.part.partname).lstrip("/") for s in prs.slides)
-    title_tops = [round(s.shapes.title.top / 914400.0, 2) for s in list(prs.slides)[1:] if s.shapes.title and s.shapes.title.top is not None]
+    pkg = Package(str(src))
+    inv = inventory(pkg)
+    n_slides = len(inv["slides"])
+    w_in, h_in = inv["size_in"]
+    layout_master = {l["part"]: l["master"] for l in inv["layouts"]}
+    masters = Counter(layout_master.get(s["layout"], "?") for s in inv["slides"])
+    title_tops = []
+    for s in inv["slides"][1:]:
+        for sh in s.get("shapes", []):
+            if sh.get("placeholder_type") in ("title", "ctrTitle") and sh.get("bounds_in"):
+                title_tops.append(round(float(sh["bounds_in"][1]), 2))
+                break
     title_spread = round(max(title_tops) - min(title_tops), 2) if len(title_tops) >= 2 else 0.0
 
     pdf_path = out_dir / f"{src.stem}.pdf"
@@ -134,7 +146,7 @@ def main() -> int:
     pngs = []
     pixel_qa = []
     errors = []
-    geom_checks, warns = audit_geometry(prs)
+    geom_checks, warns = audit_geometry(inv["slides"], w_in, h_in)
 
     if len(raws) != n_slides:
         errors.append(f"PDF page count {len(raws)} != PPTX slide count {n_slides}")
