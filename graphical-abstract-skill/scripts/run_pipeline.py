@@ -16,23 +16,21 @@ def run_step(cmd: list[str]) -> int:
 
 
 def export_pptx_with_fallback(svg_out: Path, png_out: Path, pptx_out: Path) -> None:
-    """Try native editable PPTX first (pure lxml+zipfile); fall back to high-DPI PNG slide on unsupported SVG features."""
+    """Try native editable PPTX first (pure lxml); fall back to pure-lxml high-DPI PNG slide on unsupported SVG features."""
     res = subprocess.run(
         [sys.executable, str(SCRIPTS_DIR / "export_editable_pptx.py"), str(svg_out), str(pptx_out), "--force"],
         text=True,
         capture_output=True,
     )
     if res.returncode == 0 and pptx_out.exists() and pptx_out.stat().st_size > 0:
-        msg = (res.stdout or "").strip().splitlines()[0] if res.stdout else ""
-        print(f"[PASS] 导出原生可编辑 PPTX: {pptx_out}" + (f" ({msg})" if msg else ""))
+        print(f"[PASS] 导出原生可编辑 PPTX: {pptx_out}")
         return
 
     print(f"[WARN] 原生 SVG->PPTX 转换受限（已自动降级为高分辨率 PNG 幻灯片）: {(res.stderr or res.stdout).strip()[:200]}")
     try:
         sys.path.insert(0, str(SCRIPTS_DIR))
-        from export_editable_pptx import build_png_slide_pptx
-
-        build_png_slide_pptx(png_out, pptx_out, slide_width=13.333)
+        from export_editable_pptx import save_png_slide_pptx
+        save_png_slide_pptx(png_out, pptx_out)
         print(f"[PASS] 已生成高分辨率 PPTX 兜底幻灯片: {pptx_out}")
     except Exception as e:
         print(f"[WARN] PPTX 导出失败（不影响 SVG/PNG/PDF 交付）: {e}")

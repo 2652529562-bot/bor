@@ -12,9 +12,13 @@ description: >
 
 ## 0. Mission 与非目标
 
-走通「源材料 → 四要素抽取 → abstract 规格 → 单页可编辑 SVG → PNG/PDF → 可复核 result.json」，三件事同时成立：**可溯源**（图元 `data-source`/`source_ref` 回到来源字段，读者可逐项核对）、**可复现**（确定性排版，同输入两次产出结构一致）、**可编辑**（SVG 保留 `<text>`，PNG/PDF 为实际渲染产物）。
+**使命**：把给定科研材料走通「源材料 → 四要素抽取 → abstract 规格 → 单页可编辑 SVG → PNG/PDF → 可复核 result.json」，保证三件事同时成立：
 
-非目标：不写正文、不算统计、不选方案、不做海报美化、不伪造来源/分数。
+1. **可溯源**：图中每个实体、关系、数值、色块、面板都能回到来源材料的字段/段落（`data-source` + `source_ref` + evidence anchor），读者能逐项核对。
+2. **可复现**：同样输入两次运行产出**结构一致**的图稿（确定性排版，无随机版式）。
+3. **可编辑**：交付 SVG 保留可选中的 `<text>`，PNG/PDF 为实际渲染产物，不是位图截图。
+
+**非目标**：不写论文正文、不替作者做统计分析、不选实验方案；不做海报式插画美化；不伪造分数/白板/来源锚点。
 
 ## 1. 运行时契约（必须先做）
 
@@ -53,11 +57,23 @@ python scripts/extract_sources.py --input <源文件> -o /app/work/extracted
 
 ## 4. abstract 规格（result.result.abstract 字段语义）
 
-完整填充示例见 [templates/abstract-spec.md](templates/abstract-spec.md)。核心字段：`panels[]`（`role`=question/method/result/conclusion + `header` + `bullets`/`diagram`/`chart`/`encoding` + `source_ref`）、`legend[]`、`layout{direction,columns}`。
+```json
+{
+  "title": "图形摘要标题",
+  "panels": [
+    {"role": "question", "header": "研究问题", "bullets": [{"text": "…", "source_ref": "S1.¶2"}], "source_ref": "S1"},
+    {"role": "method", "header": "方法", "diagram": {"entities": [{"entity_id":"N01","label":"…","type":"protein","group":"…"}], "relationships": [{"rel_id":"R01","from":"N01","to":"N02","rel_type":"activation","direction":"A->B","label":"…"}]}, "source_ref": "S1"},
+    {"role": "result", "header": "核心结果", "chart": {"chart_type":"bar","x_axis":{"label":"…","categories":["…"]},"y_axis":{"label":"…","unit":"…"},"series":[{"series_id":"S1","label":"…","values":[1.0,2.0],"errors_sd":[0.1,0.2],"color":"#0072B2","source_ref":"…","row_refs":["…"]}]}, "source_ref": "S2"},
+    {"role": "conclusion", "header": "结论", "bullets": [{"text": "…", "source_ref": "S1.¶5"}], "source_ref": "S1"}
+  ],
+  "legend": [{"label": "…", "color": "#0072B2", "shape": "square"}],
+  "layout": {"direction": "left_to_right", "columns": 4}
+}
+```
 
 - `role` 决定面板顺序（question→method→result→conclusion）与阅读主线；`header` 是面板标题。
 - `bullets[].source_ref` 与 `diagram` 内实体/关系、`chart.series[].source_ref/row_refs`、`encoding.items[].source_ref` 是**溯源锚点**，缺了会被校验标 FAIL。
-- `encoding`（result 可用它替代 chart）：`channel∈{color,length,area,size}` + `items[]{label,value,source_ref}` + `unit`；颜色/长度/面积按 Okabe-Ito 色盲安全调色板映射。
+- `encoding`（视觉通道编码，result 可用它替代 chart）：`{"channel":"color|length|area|size","items":[{"label":"…","value":1.5,"source_ref":"…"}],"unit":"…"}`；颜色/长度/面积按 Okabe-Ito 色盲安全调色板确定映射。
 - `legend` 项数必须等于 `encoding.items` 数或 chart 序列数，颜色/标签一一对应。
 
 ## 5. 关系与视觉通道的正确性（对齐评分"正确性"）
@@ -88,13 +104,20 @@ python scripts/run_pipeline.py --mode edit --svg /app/output/abstract.svg --out-
 python scripts/recolor_svg.py /app/output/abstract.svg /app/output/abstract_recolored.svg --mapping colors.json
 ```
 
-### 6.1 期刊配色库、证据台账与 PPTX 导出
+### 6.2 期刊配色库、证据台账与 PPTX 导出
 - **11 套期刊配色（`references/palettes.json` & `references/palette-guide.md`）**：默认保持 Build-First 直接出图（不暂停询问用户），支持通过 `--palette <1-11|id>`（如 `1`/`ehj-default`、`2`/`blue-teal-jade`、`8`/`navy-brick`）或 `result.json` 的 `"palette"` 字段自动注入面板浅色底纹（85–95% 白）、高对比标题色与数据系列色。
 - **证据台账与视觉规范（`references/evidence-and-content.md`、`references/visual-system.md`）**：数值必须锚定分母、单位、时间窗、对照方向与不确定度，不跨研究继承样本量或结论；正文字体保持常规字重（400），靠字号与留白建立层级。
-- **可编辑 PPTX 导出（`--pptx` / `scripts/export_editable_pptx.py`，详见 `references/pptx-export.md`）**：基于纯 `lxml` + `zipfile` 直出原生 OOXML 可编辑幻灯片（零 `python-pptx` 依赖，原生支持 `<marker>` 箭头/抑制端帽、`stroke-dasharray` 虚线与 `<tspan>`）；仅当遇到极端未支持 SVG 特性时，`run_pipeline.py` 自动降级为纯 `lxml` 高分辨率 PNG 兜底幻灯片。
+- **可编辑 PPTX 导出（`--pptx` / `scripts/export_editable_pptx.py`，详见 `references/pptx-export.md`）**：优先导出原生可编辑幻灯片对象；若 SVG 含复杂矢量标记（如 `<marker>`），`run_pipeline.py` 自动降级为高分辨率 PNG 幻灯片，确保不阻断交付。
 
-### 6.2 多模型模块适配
-- 四要素抽取用结构化模型（严格拷贝 `source_ref`/`row_refs`，不补造数据）；规格规划用推理模型（`chart` vs `encoding`、`reported` vs `inferred`）；视觉审计用多模态模型 + OpenCV 像素检查；局部微调用 `edit_svg.py` 原地 `lxml` 替换，避免整图重绘丢溯源。
+### 6.1 多模型模块适配（Multi-Model Adaptation）
+1. **四要素抽取与溯源锚定 (`extract_sources.py` → `bullets`/`chart`/`diagram` 原始数据)**：
+   - *适配模型*：高速结构化抽取模型（如 Gemini Flash / DeepSeek-V3 / GPT-4o-mini），严格拷贝 `source_ref` / `row_refs`，不补造数据。
+2. **叙事结构浓缩与视觉通道规划 (`abstract` 规格设计)**：
+   - *适配模型*：高推理能力模型（如 Gemini Pro / Claude Sonnet / DeepSeek-R1），提炼“问题 → 方法 → 结果 → 结论”四要素，合理选择 `chart` vs `encoding`（Okabe-Ito 色盲安全映射）与 `reported` vs `inferred`。
+3. **像素级视觉红队审计 (`export_diagram.py` + `view_file` 查看 PNG)**：
+   - *适配模型*：多模态视觉模型（Gemini Pro Vision / Claude Vision）+ OpenCV (`cv2`) 像素审计，核查图例不压 Y 轴刻度、面板间叙事流箭头、中文渲染无豆腐块、无边缘裁切。
+4. **源码保留式局部微调 (`edit_svg.py`)**：
+   - *适配模型*：轻量指令模型驱动 `lxml` DOM 原地替换，避免整图重绘丢失溯源属性。
 
 - `build_abstract.py` 是**确定性**的：同输入两次运行 SVG byte-identical；画布自适应不溢出；字号层级 title>header>body>annotation；中文 CJK 回退。
 - 出图后**必须**用 read 工具查看真实 PNG 预览，核对：四要素面板齐全、阅读顺序问题→方法→结果→结论、图例↔编码对应、实体/关系方向正确、中文无豆腐块、无溢出裁切。
@@ -110,11 +133,14 @@ python scripts/recolor_svg.py /app/output/abstract.svg /app/output/abstract_reco
 
 ## 8. 最终执行序列
 
-1. 读 case/task/resources，转 output_contract 为验收清单（≤T+90s）；对每个源文件跑 `extract_sources.py` 抽四要素+锚点（T+90–240s）。
-2. 冻结最小可行 `abstract` 规格，立刻写草稿 result.json（≤T+300s）。
-3. `build_abstract.py` 出单页 SVG（确认有 `data-source` 与 `<text>`），`export_diagram.py` 出 PNG/PDF，更新 result.json（≤T+600s）。
-4. 查看真实 PNG 预览，只修高影响错误/缺面板/溢出/乱码/契约字段（T+600–760s）。
-5. 跑一次 `validate_abstract.py --check-files` 回填结果（T+760–840s）。
-6. 收口缓冲：只重跑必要步骤，确保 result.json 在场（T+840–900s）。
+1. 读 case/task/resources；盘点源文件；转 output_contract 为逐项验收清单（≤T+90s）。
+2. 对每个源文件跑 `extract_sources.py`，抽取四要素 + 实体/关系/数据 + 锚点（T+90–240s）。
+3. 冻结最小可行 `abstract` 规格（四面板 + 图例 + 布局），只解决高影响歧义（≤T+300s）。
+4. 立刻写草稿 result.json（守契约形状）+ 保存规格。
+5. `build_abstract.py` 出第一张完整单页 SVG；确认有 `data-source` 与 `<text>`（≤T+480s）。
+6. `export_diagram.py` 出 PNG/PDF；写/更新 result.json（≤T+600s）。
+7. 查看真实 PNG 预览，只修高影响错误/缺面板/溢出/乱码/契约字段（T+600–760s）。
+8. 跑一次 `validate_abstract.py --check-files`，回填实际校验结果（T+760–840s）。
+9. 收口缓冲：只重跑失败的必要步骤，确保 result.json 在场（T+840–900s）。
 
-最终回复写清：实际完成了什么、哪些未核验、交付物路径、限制。不用计划/自评分数替代实际执行。
+最终回复写清：实际完成了什么、哪些未核验、每个交付物路径、限制。不用计划/合成测试/自评分数替代实际执行。

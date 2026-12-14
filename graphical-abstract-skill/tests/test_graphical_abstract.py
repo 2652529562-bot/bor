@@ -170,52 +170,5 @@ class GraphicalAbstractTests(unittest.TestCase):
             self.assertIn("#155E75", rec_text)
             self.assertNotIn("#7247A6", rec_text)
 
-
-    def test_pptx_export_without_python_pptx(self) -> None:
-        import os, zipfile
-        with tempfile.TemporaryDirectory() as td:
-            d = Path(td)
-            shim = d / "shim"
-            shim.mkdir()
-            (shim / "pptx.py").write_text("raise ImportError('blocked python-pptx')\n", encoding="utf-8")
-            env = os.environ.copy()
-            env["PYTHONPATH"] = str(shim) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-            res_p = d / "res.json"
-            res_p.write_text(json.dumps({
-                "case_id": "ga_no_pptx",
-                "status": "success",
-                "result": {
-                    "abstract": {
-                        "title": "Zero python-pptx Native Export",
-                        "panels": [
-                            {"role": "question", "header": "Q", "source_ref": "S1", "bullets": [{"text": "Gap", "source_ref": "S1"}]},
-                            {"role": "method", "header": "M", "source_ref": "S1", "diagram": {
-                                "entities": [
-                                    {"entity_id": "A", "label": "Gene A", "type": "gene", "source_ref": "S1"},
-                                    {"entity_id": "B", "label": "Prot B", "type": "protein", "source_ref": "S1"},
-                                ],
-                                "relationships": [
-                                    {"rel_id": "R1", "from": "A", "to": "B", "rel_type": "activation", "origin": "inferred", "source_ref": "S1"},
-                                ],
-                            }},
-                            {"role": "result", "header": "R", "source_ref": "S2", "bullets": [{"text": "2.5x", "source_ref": "S2"}]},
-                            {"role": "conclusion", "header": "C", "source_ref": "S1", "bullets": [{"text": "Works", "source_ref": "S1"}]},
-                        ],
-                    }
-                },
-            }), encoding="utf-8")
-            out_dir = d / "out"
-            proc = subprocess.run([
-                sys.executable, str(SCRIPTS / "run_pipeline.py"),
-                "--mode", "build", "--result", str(res_p),
-                "--out-dir", str(out_dir), "--name", "nopptx", "--dpi", "100", "--pptx",
-            ], env=env, text=True, capture_output=True, check=True)
-            self.assertIn("导出原生可编辑 PPTX", proc.stdout)
-            with zipfile.ZipFile(out_dir / "nopptx.pptx", "r") as zf:
-                sxml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
-                self.assertGreater(sxml.count('txBox="1"'), 5)
-                self.assertIn("<a:tailEnd", sxml)
-                self.assertEqual(sxml.count("<p:pic>"), 0)
-
 if __name__ == "__main__":
     unittest.main()

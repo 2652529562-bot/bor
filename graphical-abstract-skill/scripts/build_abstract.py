@@ -882,17 +882,16 @@ def _layout_chart_legend(series: list, max_w: float) -> tuple:
     return placed, (row + 1) if placed else 0
 
 
-def _swatch(x: float, y: float, color: str, shape: str, r: float = 4.5, data_source: str = "") -> str:
+def _swatch(x: float, y: float, color: str, shape: str, r: float = 4.5) -> str:
     shape = (shape or "circle").lower()
-    ds = f' data-source="{esc(data_source)}"' if data_source else ""
     if shape == "square":
-        return f'<rect x="{ff(x)}" y="{ff(y - r)}" width="{ff(2 * r)}" height="{ff(2 * r)}" fill="{esc(color)}"{ds}/>'
+        return f'<rect x="{ff(x)}" y="{ff(y - r)}" width="{ff(2 * r)}" height="{ff(2 * r)}" fill="{esc(color)}"/>'
     if shape == "triangle":
-        return f'<polygon points="{ff(x)},{ff(y - r)} {ff(x - r)},{ff(y + r)} {ff(x + r)},{ff(y + r)}" fill="{esc(color)}"{ds}/>'
+        return f'<polygon points="{ff(x)},{ff(y - r)} {ff(x - r)},{ff(y + r)} {ff(x + r)},{ff(y + r)}" fill="{esc(color)}"/>'
     if shape in ("line", "dashed_arrow", "arrow"):
         dash = ' stroke-dasharray="3,2"' if shape == "dashed_arrow" else ""
-        return f'<line x1="{ff(x)}" y1="{ff(y)}" x2="{ff(x + 2 * r + 3)}" y2="{ff(y)}" stroke="{esc(color)}" stroke-width="2"{dash}{ds}/>'
-    return f'<circle cx="{ff(x + r)}" cy="{ff(y)}" r="{ff(r)}" fill="{esc(color)}"{ds}/>'
+        return f'<line x1="{ff(x)}" y1="{ff(y)}" x2="{ff(x + 2 * r + 3)}" y2="{ff(y)}" stroke="{esc(color)}" stroke-width="2"{dash}/>'
+    return f'<circle cx="{ff(x + r)}" cy="{ff(y)}" r="{ff(r)}" fill="{esc(color)}"/>'
 
 
 def render_chart(chart: dict, legend_map: dict, chart_palette: list[str] | None = None):
@@ -1090,7 +1089,7 @@ def render_chart(chart: dict, legend_map: dict, chart_palette: list[str] | None 
                     ye_top, ye_bot = ypos(fv + e), ypos(fv - e)
                     parts.append(f'<line x1="{ff(px)}" y1="{ff(ye_top)}" x2="{ff(px)}" y2="{ff(ye_bot)}" stroke="{esc(color)}" stroke-width="1.1"/>')
                 tag = point_tag(src, i, rows[i])
-                parts.append(_swatch(px - 3.5, py, color, txt(s.get("shape"), "circle"), 3.5, data_source=tag))
+                parts.append(_swatch(px - 3.5, py, color, txt(s.get("shape"), "circle"), 3.5).replace('x=', f'data-source="{esc(tag)}" x='))
     elif ctype == "scatter":
         for si, s in enumerate(series):
             color = series_color(s, si, legend_map, chart_palette)
@@ -1129,7 +1128,7 @@ def render_chart(chart: dict, legend_map: dict, chart_palette: list[str] | None 
 
     # 图内图例
     if legend_placed:
-        parts.append('<g id="chart-legend">')
+        parts.append('<g id="chart_legend">')
         for lx, row_idx, si, s in legend_placed:
             ly = 14.0 + row_idx * 15.0
             color = series_color(s, si, legend_map, chart_palette)

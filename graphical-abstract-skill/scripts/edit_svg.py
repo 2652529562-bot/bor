@@ -419,23 +419,11 @@ def main() -> int:
 
     if args.title:
         clean_t = clean_str(args.title)
-        title_done = False
         for child in list(root):
-            if local_tag(child) == "g" and child.attrib.get("id") == "title":
-                for sub in child.iter():
-                    if local_tag(sub) == "text":
-                        set_text_element(sub, clean_t)
-                        changes.append(f"title -> {clean_t}")
-                        title_done = True
-                        break
-            if title_done:
+            if local_tag(child) == "text" and child.attrib.get("text-anchor") == "middle":
+                set_text_element(child, clean_t)
+                changes.append(f"title -> {clean_t}")
                 break
-        if not title_done:
-            for child in list(root):
-                if local_tag(child) == "text" and child.attrib.get("text-anchor") == "middle":
-                    set_text_element(child, clean_t)
-                    changes.append(f"title -> {clean_t}")
-                    break
 
     out_p = Path(args.output)
     out_p.parent.mkdir(parents=True, exist_ok=True)
