@@ -80,6 +80,18 @@ def validate_box_in(box, label='element'):
         raise ValueError(f'{label}: box_in width and height must be positive, got {vals}')
     return vals
 
+def validate_box_on_canvas(box, slide_width_in, slide_height_in, label='element'):
+    """Reject added elements outside the slide canvas instead of silently clipping them."""
+    vals = validate_box_in(box, label)
+    x, y, width, height = vals
+    eps = 1e-4
+    if x < -eps or y < -eps or x + width > slide_width_in + eps or y + height > slide_height_in + eps:
+        raise ValueError(
+            f'{label}: box_in {vals} exceeds slide canvas '
+            f'{slide_width_in:.4f} x {slide_height_in:.4f} in'
+        )
+    return vals
+
 
 class Package:
     def __init__(self, path=None):
@@ -1170,6 +1182,17 @@ def build(spec_path, output, report):
                     hits += replace_text_in_shape(sh, f_str, r_str)
                 replacements_applied.append({'find': f_str, 'replace': r_str, 'hits': hits})
 
+        # Validate all newly added visual elements against the actual template canvas.
+        canvas_w, canvas_h = package.width / EMU, package.height / EMU
+        for kind, entries in (
+            ('figure', plan.get('figures', [])),
+            ('textbox', plan.get('textboxes', [])),
+            ('table', plan.get('tables', [])),
+            ('chart', plan.get('charts', [])),
+        ):
+            for element in entries:
+                validate_box_on_canvas(element.get('box_in'), canvas_w, canvas_h, element.get('id') or element.get('name') or kind)
+
         raw_figs = plan.get('figures', [])
         figures = []
         figure_details = []
@@ -1274,7 +1297,7 @@ def build(spec_path, output, report):
         package.save(draft)
         draft.replace(output)
     summary = {
-        'version': '7.0.0',
+        'version': '8.0.0',
         'template': str(base),
         'template_sha256': sha(base.read_bytes()),
         'template_slide_count': template_slide_count,

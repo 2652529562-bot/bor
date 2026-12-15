@@ -1,6 +1,6 @@
-# Template Adaptation Workbench & `plan.json` Schema (`v7`)
+# Template Adaptation Workbench & `plan.json` Schema (`v8`)
 
-Requires Python 3.10+, `lxml`, `Pillow`, and LibreOffice + Poppler (`pdftoppm`, `pdftotext`) for rendering/audit. **Zero `python-pptx` dependency.** Works on macro-free `.pptx` or `.potx` templates and auto-injects `notesMaster` if absent.
+Requires Python 3.10+, `lxml`, and `Pillow`. LibreOffice + Poppler (`pdftoppm`, `pdftotext`) are required for full visual rendering/audit; Tesseract with `eng` and/or `chi_sim` is optional for OCR fallback. **Zero `python-pptx` dependency.** If OCR or rendering is unavailable, the pipeline must expose the remaining uncertainty rather than treating the input as fully inspected. Works on macro-free `.pptx` or `.potx` templates and auto-injects `notesMaster` if absent.
 
 ## `plan.json` Top-Level Fields
 
@@ -28,7 +28,7 @@ Requires Python 3.10+, `lxml`, `Pillow`, and LibreOffice + Poppler (`pdftoppm`, 
 - `charts` (array, optional): `[{box_in: [x,y,w,h], chart_type (alias: type): "column"|"bar"|"line"|"stacked_column"|"stacked_bar"|"scatter", categories: [...], series: [{name, values}], show_values, number_format}]`.
 - `source_ref` / `source_refs` / `evidence` (string or list of strings, optional): Paper/data provenance locators (e.g. `"paper.pdf#p3 (Figure 3)"`) wired into `result.json` `evidence_map`.
 
-## Unified `result.json` Output Fields (`v7`)
+## Unified `result.json` Output Fields (`v8`)
 
 `run_pipeline.py` always emits `result.json` (preserving all `case.json` `output_contract` keys when `--case` is supplied):
 - `case_id`, `status`, `editable_source`, `export_artifact`, `template_fidelity`, `render_audit`, `contact_sheet`, `exceptions`

@@ -165,7 +165,21 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     report_path = args.out_report or (out_dir / "render_audit.json")
 
-    pkg = Package(src)
+    try:
+        pkg = Package(src)
+    except Exception as exc:
+        rep = {
+            "verdict": "FAIL", "pptx": str(src), "pdf": None,
+            "slides_total": 0, "masters_used": {}, "title_top_spread_in": None,
+            "pdf_fonts": [], "pdf_page_text_chars": [], "contact_sheet": None,
+            "geometry_checks": [], "pixel_qa": [],
+            "errors": [f"Unable to parse PPTX package: {type(exc).__name__}: {exc}"],
+            "warnings": [],
+        }
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"verdict": "FAIL", "slides_total": 0, "errors": rep["errors"]}, ensure_ascii=False), file=sys.stderr)
+        return 2
     n_slides = len(pkg.slides)
 
     office = shutil.which("libreoffice") or shutil.which("soffice")

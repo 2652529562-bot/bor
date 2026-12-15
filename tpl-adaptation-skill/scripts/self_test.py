@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pure-OOXML end-to-end self-test for academic-presentation-template-adaptation v5 (zero python-pptx dependency)."""
+"""Pure-OOXML end-to-end self-test for academic-presentation-template-adaptation v8 (zero python-pptx dependency)."""
 from __future__ import annotations
 
 import json
@@ -190,11 +190,40 @@ def _make_synthetic_pdf(pdf_path: Path, png_path: Path) -> None:
     dr.text((40, 320), "Figure 1. Efficiency Comparison", fill=(15, 23, 42))
     im.save(png_path)
 
-    # Build a clean single-page PDF using pypdf/PIL or reportlab-free PDF writer
-    pdf_im = Image.new("RGB", (612, 792), (255, 255, 255))
-    pdr = ImageDraw.Draw(pdf_im)
-    pdr.text((60, 60), "Paper Title: Bi-Layer Hydrogel\nFigure 1. Efficiency reaches 92.6%.", fill=(15, 23, 42))
-    pdf_im.save(pdf_path, "PDF", resolution=72.0)
+    # Dependency-free single-page PDF with a real text layer (so intake extracts
+    # text and figure/section anchors instead of flagging the page as scanned).
+    lines = [
+        "Paper Title: Bi-Layer Hydrogel Doubles Synthetic Flux",
+        "Abstract",
+        "We report a bi-layer hydrogel that reaches 92.6% efficiency, up from 71.2% for the control (n=5).",
+        "1 Results",
+        "Figure 1. Efficiency reaches 92.6% under 10 suns.",
+        "Variant B: 92.6 +/- 1.1 %. Control: 71.2 +/- 0.9 %.",
+    ]
+    content = b"BT /F1 12 Tf 60 720 Td 14 TL\n"
+    for ln in lines:
+        safe = ln.encode("latin-1", "replace").decode("latin-1")
+        content += f"({safe}) Tj T*\n".encode("latin-1")
+    content += b"ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref_pos = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode()
+    pdf_path.write_bytes(bytes(out))
 
 
 def main() -> int:
@@ -250,7 +279,8 @@ def main() -> int:
         }, ensure_ascii=False, indent=2), encoding="utf-8")
 
         out_dir = d / "out"
-        subprocess.run([sys.executable, str(SCRIPTS / "run_pipeline.py"), "--plan", str(plan_p), "--out-dir", str(out_dir), "--dpi", "100", "--intake", str(work / "intake-manifest.json")], check=True)
+        run_proc = subprocess.run([sys.executable, str(SCRIPTS / "run_pipeline.py"), "--plan", str(plan_p), "--out-dir", str(out_dir), "--dpi", "100", "--intake", str(work / "intake-manifest.json")])
+        assert run_proc.returncode in (0, 3), f"run_pipeline rc={run_proc.returncode}"
         fid = json.loads((out_dir / "template-fidelity.json").read_text(encoding="utf-8"))
         rr = json.loads((out_dir / "render-audit.json").read_text(encoding="utf-8"))
         res = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))

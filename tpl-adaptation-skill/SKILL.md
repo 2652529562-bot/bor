@@ -5,7 +5,7 @@ description: Adapt academic presentations and research material into a supplied 
 
 # Academic PowerPoint Template Adaptation
 
-Adapt research papers or starting decks into the supplied editable template (`.pptx` or `.potx`), preserving the exact audience, language, slide count, master/layout/theme bytes, and `case.json` output contract—with zero `python-pptx` dependency (pure `lxml` + `zipfile`).
+Adapt research papers or starting decks into the supplied editable template (`.pptx` or `.potx`). Preserve the case-defined audience, language, and slide count; preserve shared master/layout/theme bytes and native placeholders; retain figures, charts, tables, and speaker notes where applicable. The engine uses `lxml` + `zipfile` and does not require `python-pptx`.
 
 Use the directory containing this file as `SKILL_DIR`. Work under `/app/work` and place final deliverables in `/app/output`.
 
@@ -18,7 +18,9 @@ python3 "$SKILL_DIR/scripts/intake.py" extract /input/paper.pdf --work-dir /app/
 python3 "$SKILL_DIR/scripts/intake.py" crop /input/paper.pdf --page 3 --bbox 0.08,0.12,0.92,0.52 --out /app/work/fig3.png
 ```
 
-Note the template's `size_in`, `layouts` (1-based `index`, `part`, `safe_content_box_in`, placeholder `idx`), and `slides` (`position`, `shape_id`, `placeholder`).
+Check the intake manifest for `ocr_applied_pages` and `needs_ocr_pages`. Tesseract OCR is a fallback, not a guarantee of accurate transcription: inspect OCR-derived figure labels, values, units, and captions against the rendered source page before using them. Any page still listed in `needs_ocr_pages` is incomplete and must not be treated as fully read.
+
+Use the template's `size_in`, `layouts` (1-based `index`, `part`, `safe_content_box_in`, placeholder `idx`), and `slides` (`position`, `shape_id`, `placeholder`) as the source of truth for layout selection and placement. If adapting an existing deck, inspect it too; retain every page that must remain unchanged by reusing its `source_slide` rather than rebuilding it from scratch.
 
 ## 2. Author Compact `plan.json` & Run 1-Command Pipeline
 
@@ -36,8 +38,8 @@ Consult [references/template.md](references/template.md) for the exact `plan.jso
 python3 "$SKILL_DIR/scripts/run_pipeline.py" --plan /app/work/plan.json --out-dir /app/output --case /input/case.json --dpi 120
 ```
 
-This single command builds `/app/output/adapted.pptx` (auto-injecting `notesMaster` if missing and converting `.potx` to `.pptx` content type), renders PDF/PNGs + `preview/contact_sheet.png`, runs pure-OOXML/OpenCV/`pdftotext` audits (`render-audit.json`, `template-fidelity.json`), and writes unified `result.json` (preserving `case.json` contract keys plus `sources`, `evidence_map`, `change_records`, and `uncertainty`).
+This command builds `/app/output/adapted.pptx` (auto-injecting `notesMaster` if missing and converting `.potx` to `.pptx` content type), attempts PDF/PNG rendering and audits, and writes `result.json` with source, evidence-map, change-record, and uncertainty fields. A `WARN`, missing PDF/PNG/contact sheet, or skipped visual audit is **partial**, not a full pass. Check `result.json`, `render-audit.json`, and `template-fidelity.json`; never infer successful visual verification from a zero exit code alone.
 
 ## 3. Visual QA & Focused Repair
 
-Inspect `/app/output/preview/contact_sheet.png`, `preview/slide-*.png`, and `/app/output/render-audit.json` (`overlaps`, `clipped`, `pixel_qa`, `pdf_page_text_chars`, `pdf_fonts`, `masters_used`, `title_top_spread_in`). Fix any clipping, overlap, or layout mismatch in `plan.json` and re-run `run_pipeline.py` (max 2 repair passes).
+Inspect `/app/output/preview/contact_sheet.png` and every `preview/slide-*.png`, not just the contact sheet. Review `/app/output/render-audit.json` (`geometry_checks`, `pixel_qa`, `pdf_page_text_chars`, `pdf_fonts`, `masters_used`). Fix clipping, overlap, unreadable density, or layout mismatch in `plan.json` and rerun `run_pipeline.py` (max 2 repair passes). Every added figure/textbox/table/chart must fit within the actual slide canvas; out-of-canvas coordinates are rejected. If rendering is unavailable, report the deck as partial and do not claim visual QA.

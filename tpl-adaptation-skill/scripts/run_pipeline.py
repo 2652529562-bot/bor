@@ -104,6 +104,8 @@ def _build_evidence_and_uncertainty(
             "page_count": pdf.get("page_count"),
             "ocr_recommended": bool(pdf.get("ocr_recommended")),
             "needs_ocr_pages": pdf.get("needs_ocr_pages", []),
+            "ocr_attempted_pages": pdf.get("ocr_attempted_pages", []),
+            "ocr_applied_pages": pdf.get("ocr_applied_pages", []),
             "figure_anchors_count": len(pdf.get("figure_anchors", [])),
             "section_anchors_count": len(pdf.get("section_anchors", [])),
         }
@@ -118,7 +120,7 @@ def _build_evidence_and_uncertainty(
     for pdf in intake_pdfs:
         if pdf.get("ocr_recommended"):
             uncertainty.append(
-                f"PDF '{pdf.get('name', pdf.get('file'))}' yielded <30 chars/page across all pages (OCR recommended)"
+                f"PDF '{pdf.get('name', pdf.get('file'))}' still needs OCR on pages {pdf.get('needs_ocr_pages', [])}; treat its extracted text and auto-anchors as incomplete"
             )
         elif pdf.get("needs_ocr_pages"):
             uncertainty.append(
@@ -245,8 +247,10 @@ def main() -> int:
     plan_data = json.loads(plan_path.read_text(encoding="utf-8-sig"))
     intake_pdfs = _load_intake(args.intake, plan_path, out_dir)
 
-    failed = render_rc != 0 or rr.get("verdict") == "FAIL"
+    render_verdict = rr.get("verdict", "FAIL")
+    failed = render_rc != 0 or render_verdict == "FAIL"
     pdf_p = preview_dir / f"{args.name}.pdf"
+    incomplete = failed or render_verdict == "WARN" or not (preview_dir / "contact_sheet.png").is_file() or not pdf_p.is_file()
 
     # 3. Assemble unified result.json (always emitted, preserving case.json contract keys when provided)
     case_data = json.loads(Path(args.case).read_text(encoding="utf-8")) if (args.case and Path(args.case).is_file()) else {}
@@ -254,10 +258,16 @@ def main() -> int:
     exceptions = []
     if failed:
         exceptions.append("Render/audit reported FAIL; inspect render-audit.json")
+    elif incomplete:
+        exceptions.append("Render/audit was WARN or required visual artifacts are missing; visual verification is incomplete")
 
     sources, evidence_map, uncertainty = _build_evidence_and_uncertainty(
         plan_data, fidelity, rr, intake_pdfs, pdf_p.exists()
     )
+    ocr_incomplete = any(bool(pdf.get("needs_ocr_pages")) for pdf in intake_pdfs)
+    if ocr_incomplete:
+        incomplete = True
+        exceptions.append("One or more source PDF pages remain unreadable after OCR fallback; scientific content review is incomplete")
 
     change_records = {
         "template_sha256": fidelity.get("template_sha256"),
@@ -292,7 +302,7 @@ def main() -> int:
 
     res_obj = {
         "case_id": case_data.get("case_id") or args.name,
-        "status": "completed" if (pptx_out.exists() and pdf_p.exists() and not exceptions) else "partial",
+        "status": "completed" if (pptx_out.exists() and pdf_p.exists() and not incomplete and not exceptions) else "partial",
         "editable_source": str(pptx_out.relative_to(out_dir)),
         "export_artifact": str(pdf_p.relative_to(out_dir)) if pdf_p.exists() else None,
         "template_fidelity": str(fidelity_out.relative_to(out_dir)) if fidelity_out.exists() else None,
@@ -314,10 +324,13 @@ def main() -> int:
     (out_dir / "result.json").write_text(json.dumps(res_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if failed:
-        print(f"[FAIL] Render/audit failed (render_rc={render_rc}, verdict={rr.get('verdict')})", file=sys.stderr)
+        print(f"[FAIL] Render/audit failed (render_rc={render_rc}, verdict={render_verdict})", file=sys.stderr)
         return render_rc or 2
+    if incomplete:
+        print(f"[PARTIAL] PPTX built, but visual verification is incomplete (verdict={render_verdict}); inspect result.json and render-audit.json", file=sys.stderr)
+        return 3
 
-    print(f"[PASS] Pipeline complete: pptx={pptx_out} (verdict={rr.get('verdict', 'PASS')})")
+    print(f"[PASS] Pipeline complete: pptx={pptx_out} (verdict={render_verdict})")
     return 0
 
 

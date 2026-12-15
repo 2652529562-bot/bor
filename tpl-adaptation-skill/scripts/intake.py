@@ -61,9 +61,68 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
             pass
 
     full_pages = [
-        {"pdf_page": i, "chars": len(t.strip()), "status": "ok" if len(t.strip()) >= 30 else "needs_ocr", "text": t}
+        {"pdf_page": i, "chars": len(t.strip()), "status": "ok" if len(t.strip()) >= 30 else "needs_ocr", "text": t, "text_origin": backend}
         for i, t in enumerate(pages_text, start=1)
     ]
+
+    rendered_pages = []
+    pdftoppm = shutil.which("pdftoppm")
+    if pdftoppm and full_pages:
+        pg_dir = work_dir / "pdf_pages"
+        pg_dir.mkdir(parents=True, exist_ok=True)
+        last_pg = min(len(full_pages), max_render_pages)
+        pref = pg_dir / f"{stem}_page"
+        proc = subprocess.run([pdftoppm, "-png", "-r", str(dpi), "-f", "1", "-l", str(last_pg), str(pdf_path), str(pref)], capture_output=True, timeout=90)
+        if proc.returncode == 0:
+            for img_p in sorted(pg_dir.glob(f"{stem}_page-*.png")):
+                m_pg = re.search(r"-(\d+)\.png$", img_p.name)
+                if m_pg:
+                    rendered_pages.append({"pdf_page": int(m_pg.group(1)), "png": str(img_p), "dpi": dpi})
+
+    ocr_attempted_pages = []
+    ocr_applied_pages = []
+    warnings = []
+    tesseract = shutil.which("tesseract")
+    rendered_by_page = {item["pdf_page"]: Path(item["png"]) for item in rendered_pages}
+    needs_ocr_before = [pg["pdf_page"] for pg in full_pages if pg["status"] == "needs_ocr"]
+    if needs_ocr_before and tesseract:
+        try:
+            lang_proc = subprocess.run([tesseract, "--list-langs"], capture_output=True, text=True, timeout=15)
+            available = set((lang_proc.stdout + lang_proc.stderr).split())
+            langs = "+".join(x for x in ("eng", "chi_sim") if x in available) or ("eng" if "eng" in available else None)
+        except Exception:
+            langs = None
+        if langs:
+            for pg in full_pages:
+                if pg["status"] != "needs_ocr":
+                    continue
+                img_path = rendered_by_page.get(pg["pdf_page"])
+                if not img_path or not img_path.is_file():
+                    continue
+                ocr_attempted_pages.append(pg["pdf_page"])
+                try:
+                    proc = subprocess.run([tesseract, str(img_path), "stdout", "-l", langs, "--psm", "6"], capture_output=True, text=True, timeout=90)
+                    recognized = proc.stdout.strip() if proc.returncode == 0 else ""
+                    if len(recognized) >= 30:
+                        pg["text"] = recognized
+                        pg["chars"] = len(recognized)
+                        pg["status"] = "ocr" 
+                        pg["text_origin"] = "tesseract"
+                        pg["ocr_language"] = langs
+                        ocr_applied_pages.append(pg["pdf_page"])
+                except Exception as exc:
+                    warnings.append(f"OCR failed on page {pg['pdf_page']}: {type(exc).__name__}: {exc}")
+        else:
+            warnings.append("Tesseract is present but no usable OCR language pack (eng/chi_sim) was found")
+    elif needs_ocr_before and not tesseract:
+        warnings.append("Tesseract unavailable; OCR was not performed")
+
+    needs_ocr_pages = [pg["pdf_page"] for pg in full_pages if pg["status"] == "needs_ocr"]
+    ocr_recommended = bool(needs_ocr_pages)
+    if needs_ocr_pages:
+        warnings.append(f"OCR remains required for pages {needs_ocr_pages}; extracted text is incomplete")
+    if needs_ocr_before and not pdftoppm:
+        warnings.append("pdftoppm unavailable; scanned pages could not be rendered for OCR")
 
     anchors = []
     section_anchors = []
@@ -81,6 +140,7 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
                     "label": lbl,
                     "source_locator": f"{pdf_path.name}#p{pg_num} ({lbl})",
                     "caption_preview": s_line[:180],
+                    "text_origin": p_obj.get("text_origin"),
                 })
                 continue
             ms = re.match(r"^(?:(\d+(?:\.\d+)?)\s+[A-Z\u4e00-\u9fff].{2,60}|(Abstract|Introduction|Methods|Results|Discussion|Conclusion|References|摘要|引言|方法|结果|讨论|结论))$", s_line)
@@ -89,24 +149,9 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
                     "pdf_page": pg_num,
                     "heading": s_line,
                     "source_locator": f"{pdf_path.name}#p{pg_num} (§{s_line[:40]})",
+                    "text_origin": p_obj.get("text_origin"),
                 })
 
-    rendered_pages = []
-    pdftoppm = shutil.which("pdftoppm")
-    if pdftoppm and full_pages:
-        pg_dir = work_dir / "pdf_pages"
-        pg_dir.mkdir(parents=True, exist_ok=True)
-        last_pg = min(len(full_pages), max_render_pages)
-        pref = pg_dir / f"{stem}_page"
-        subprocess.run([pdftoppm, "-png", "-r", str(dpi), "-f", "1", "-l", str(last_pg), str(pdf_path), str(pref)], capture_output=True, timeout=90)
-        for img_p in sorted(pg_dir.glob(f"{stem}_page-*.png")):
-            m_pg = re.search(r"-(\d+)\.png$", img_p.name)
-            if m_pg:
-                rendered_pages.append({"pdf_page": int(m_pg.group(1)), "png": str(img_p), "dpi": dpi})
-
-    ocr_recommended = bool(full_pages) and all(pg["status"] == "needs_ocr" for pg in full_pages)
-    needs_ocr_pages = [pg["pdf_page"] for pg in full_pages if pg["status"] == "needs_ocr"]
-    warnings = ["WARN: all pages yielded <30 chars (blank or scanned PDF; OCR recommended)"] if ocr_recommended else []
     pdf_sha = sha256_file(pdf_path)
 
     text_out = work_dir / f"pdf_text_{stem}.json"
@@ -116,6 +161,8 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
         "backend": backend,
         "ocr_recommended": ocr_recommended,
         "needs_ocr_pages": needs_ocr_pages,
+        "ocr_attempted_pages": ocr_attempted_pages,
+        "ocr_applied_pages": ocr_applied_pages,
         "warnings": warnings,
         "figure_anchors": anchors,
         "section_anchors": section_anchors,
@@ -137,6 +184,8 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
         "page_count": len(full_pages),
         "ocr_recommended": ocr_recommended,
         "needs_ocr_pages": needs_ocr_pages,
+        "ocr_attempted_pages": ocr_attempted_pages,
+        "ocr_applied_pages": ocr_applied_pages,
         "warnings": warnings,
         "text_json": str(text_out),
         "figure_anchors": anchors,
@@ -152,6 +201,8 @@ def extract_pdf(pdf_path: Path, work_dir: Path, dpi: int = 130, max_render_pages
         "page_count": len(full_pages),
         "ocr_recommended": ocr_recommended,
         "needs_ocr_pages": needs_ocr_pages,
+        "ocr_attempted_pages": ocr_attempted_pages,
+        "ocr_applied_pages": ocr_applied_pages,
         "warnings": warnings,
         "text_json": str(text_out),
         "intake_manifest": str(manifest_path),
