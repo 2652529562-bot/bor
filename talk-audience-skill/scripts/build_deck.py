@@ -42,11 +42,14 @@ from ooxml_compat import (  # noqa: E402
     PP_ALIGN,
     Presentation,
     Pt,
+    REL_NOTES,
     RGBColor,
     XL_CHART_TYPE,
     XL_LABEL_POSITION,
     XL_LEGEND_POSITION,
     XyChartData,
+    _rels_path,
+    _resolve_target,
 )
 from paper_intake import inspect_presentation, load_pptx_or_potx  # noqa: E402
 
@@ -107,7 +110,9 @@ def all_shapes(shapes):
 
 def index_items(items: List[Dict[str, Any]], label: str) -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
-    for item in items:
+    require(isinstance(items, list), f"{label} must be a list of objects")
+    for idx, item in enumerate(items, 1):
+        require(isinstance(item, dict), f"{label}[{idx}] must be an object")
         ident = item.get("id")
         require(isinstance(ident, str) and bool(ID_RE.fullmatch(ident)), f"{label}: invalid id {ident!r}")
         require(ident not in out, f"{label}: duplicate id {ident!r}")
@@ -115,9 +120,24 @@ def index_items(items: List[Dict[str, Any]], label: str) -> Dict[str, Dict[str, 
     return out
 
 
+ALLOWED_EVIDENCE_KINDS = {"experimental_data", "schematic_diagram", "prior_work", "method_spec"}
+
+
+def require_classified_source(source_id: str, sources: Dict[str, Dict[str, Any]], label: str) -> None:
+    require(isinstance(source_id, str) and bool(source_id.strip()), f"{label}: evidence IDs must be non-empty strings")
+    require(source_id in sources, f"{label}: unknown evidence ID '{source_id}'")
+    kind = str(sources[source_id].get("evidence_kind", "")).strip()
+    require(
+        kind in ALLOWED_EVIDENCE_KINDS,
+        f"{label}: source '{source_id}' has evidence_kind={kind!r}; classify it as one of {sorted(ALLOWED_EVIDENCE_KINDS)} before building. 'unclassified' is intake-only.",
+    )
+
+
 def resolve_refs(item: Dict[str, Any], sources: Dict[str, Dict[str, Any]], label: str) -> List[str]:
     ids = item.get("evidence", [])
-    require(isinstance(ids, list) and all(k in sources for k in ids), f"{label}: unknown evidence ID in {ids!r}")
+    require(isinstance(ids, list), f"{label}: evidence must be a list of source IDs")
+    for source_id in ids:
+        require_classified_source(source_id, sources, label)
     require(bool(ids) or bool(item.get("uncertainty")), f"{label}: provide evidence IDs or an explicit uncertainty note")
     return ids
 
@@ -175,6 +195,36 @@ def filter_and_reorder_slides(prs: Presentation, keep_1based: List[int]) -> Dict
         sld_ids.append(orig_entries[idx_1 - 1])
 
     return {idx_1: orig_slides[idx_1] for idx_1 in keep_1based}
+
+
+def remove_orphan_slide_parts(prs: Presentation) -> None:
+    """Remove slide, notes, relationship and content-type parts no longer in sldIdLst."""
+    pkg = prs.part._pkg
+    pres_part = prs.part.partname.lstrip("/")
+    referenced = {
+        target.lstrip("/")
+        for rel_type, target in pkg.rel_targets(pres_part).values()
+        if rel_type.endswith("/slide")
+    }
+    orphans = [
+        name for name in (set(pkg.files) | set(pkg.xml_cache))
+        if SLIDE_PART_RE.match(name) and name not in referenced
+    ]
+    for orphan in orphans:
+        to_remove = {orphan, _rels_path(orphan)}
+        try:
+            for rel in list(pkg.get_rels(orphan)):
+                if rel.get("Type") == REL_NOTES:
+                    note = _resolve_target(orphan, rel.get("Target", "")).lstrip("/")
+                    to_remove.update((note, _rels_path(note)))
+        except Exception:
+            pass
+        for name in to_remove:
+            pkg.files.pop(name, None)
+            pkg.xml_cache.pop(name, None)
+        for override in list(pkg.ct_el):
+            if override.get("PartName") in {"/" + name for name in to_remove}:
+                pkg.ct_el.remove(override)
 
 
 def find_placeholder(slide: Any, idx: int):
@@ -257,8 +307,9 @@ def write_rich_paragraphs(
     est_pt = max((float(r["font_pt"] if r.get("font_pt") is not None else fallback_pt) for r in records), default=fallback_pt)
     combined = "\n".join(plain_lines)
 
-    # Gentle overflow protection for non-title text frames: step down 1-2 pt (floor 13 pt) if crowded
-    if (not is_title) and box[2] and box[3] and est_pt > 13.0:
+    # Deterministic fit-to-box. Cover titles need a stricter height budget because
+    # title-slide subtitle placeholders often sit immediately below the title box.
+    if box[2] and box[3] and est_pt > 13.0 and not all(r.get("lock_font") for r in records):
         w_pt = max((float(box[2]) - 0.25) * 72.0, 72.0)
         h_pt = max((float(box[3]) - 0.16) * 72.0, 24.0)
         def _est_h(pt_sz: float) -> float:
@@ -268,12 +319,14 @@ def write_rich_paragraphs(
                     continue
                 lw = sum(1.06 if ord(c) > 0x2E80 else 0.56 for c in ln) * pt_sz
                 total_ln += max(1, math.ceil(lw / w_pt))
-            return total_ln * pt_sz * 1.34 + max(0, len(records) - 1) * 5.0
+            return total_ln * pt_sz * (1.28 if is_title else 1.34) + max(0, len(records) - 1) * (0.0 if is_title else 5.0)
 
-        if _est_h(est_pt) > h_pt * 1.12:
+        fit_ratio = 0.97 if is_title else 1.05
+        min_pt = 14.0 if is_title else 13.0
+        if _est_h(est_pt) > h_pt * fit_ratio:
             target_pt = est_pt
-            while target_pt > 13.0 and _est_h(target_pt) > h_pt * 1.05:
-                target_pt = max(13.0, target_pt - 1.0)
+            while target_pt > min_pt and _est_h(target_pt) > h_pt * fit_ratio:
+                target_pt = max(min_pt, target_pt - 1.0)
             if target_pt < est_pt:
                 for p, rec in zip(tf.paragraphs, records):
                     if rec.get("lock_font"):
@@ -286,6 +339,8 @@ def write_rich_paragraphs(
                     else:
                         p.font.size = Pt(new_sz)
                 est_pt = target_pt
+                if is_title and target_pt <= 16.0:
+                    warnings.append(f"{label}: title auto-shrunk to {target_pt:.0f}pt; consider shortening the title for projection readability.")
 
     estimate_crowding(combined, box, est_pt, warnings, label)
     return combined
@@ -363,18 +418,64 @@ def apply_targeted_edit(slide: Any, item: Dict[str, Any]) -> Dict[str, Any]:
     return {"shape_id": sid, "mode": "cross_run_paragraph", "replacements": replaced, "before": old, "after": new}
 
 
+def _coerce_num_list(vals: Any) -> List[Any]:
+    if not isinstance(vals, (list, tuple)):
+        return []
+    out: List[Any] = []
+    for v in vals:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(v)
+        elif isinstance(v, str):
+            s = v.strip().replace(",", "")
+            try:
+                out.append(float(s))
+            except ValueError:
+                out.append(v)
+        else:
+            out.append(v)
+    return out
+
+
+_SEMANTIC_ZONES = {
+    "full": (0.045, 0.19, 0.91, 0.72),
+    "left": (0.045, 0.19, 0.44, 0.72),
+    "right": (0.515, 0.19, 0.44, 0.72),
+    "top": (0.045, 0.19, 0.91, 0.34),
+    "bottom": (0.045, 0.56, 0.91, 0.35),
+    "left_top": (0.045, 0.19, 0.44, 0.34),
+    "left_bottom": (0.045, 0.56, 0.44, 0.35),
+    "top_right": (0.515, 0.19, 0.44, 0.34),
+    "right_top": (0.515, 0.19, 0.44, 0.34),
+    "bottom_right": (0.515, 0.56, 0.44, 0.35),
+    "right_bottom": (0.515, 0.56, 0.44, 0.35),
+    "wide_left": (0.045, 0.19, 0.56, 0.72),
+    "narrow_right": (0.625, 0.19, 0.33, 0.72),
+    "narrow_right_top": (0.625, 0.19, 0.33, 0.34),
+    "narrow_right_bottom": (0.625, 0.56, 0.33, 0.35),
+}
+
+
 def resolve_box(slide: Any, element: Dict[str, Any], prs: Presentation) -> Tuple[int, int, int, int]:
-    require(("placeholder" in element) != ("box_inches" in element), f"{element['id']}: provide exactly one of 'placeholder' or 'box_inches'")
-    if "placeholder" in element:
-        sh = find_placeholder(slide, element["placeholder"])
-        require(not sh.has_text_frame or not sh.text.strip(), f"{element['id']}: placeholder {element['placeholder']} already contains text")
-        box = geometry(sh)
-    else:
-        box = element["box_inches"]
-    require(isinstance(box, (list, tuple)) and len(box) == 4 and finite_nums(list(box)), f"{element['id']}: box_inches must be [l, t, w, h]")
-    x, y, w, h = [float(v) for v in box]
     sw = prs.slide_width / 914400.0
     sh_h = prs.slide_height / 914400.0
+    has_ph = "placeholder" in element
+    has_box = "box_inches" in element
+    has_zone = "zone" in element
+    if has_zone and not has_ph and not has_box:
+        z_key = str(element["zone"]).strip().lower()
+        require(z_key in _SEMANTIC_ZONES, f"{element['id']}: unknown zone '{element['zone']}'; valid: {sorted(_SEMANTIC_ZONES)}")
+        fx, fy, fw, fh = _SEMANTIC_ZONES[z_key]
+        box = [round(fx * sw, 3), round(fy * sh_h, 3), round(fw * sw, 3), round(fh * sh_h, 3)]
+    else:
+        require(has_ph != has_box, f"{element['id']}: provide 'placeholder', 'box_inches', or 'zone'")
+        if has_ph:
+            sh = find_placeholder(slide, element["placeholder"])
+            require(not sh.has_text_frame or not sh.text.strip(), f"{element['id']}: placeholder {element['placeholder']} already contains text")
+            box = geometry(sh)
+        else:
+            box = element["box_inches"]
+    require(isinstance(box, (list, tuple)) and len(box) == 4 and finite_nums(list(box)), f"{element['id']}: box_inches must be [l, t, w, h]")
+    x, y, w, h = [float(v) for v in box]
     require(x >= -0.01 and y >= -0.01 and w > 0.05 and h > 0.05 and x + w <= sw + 0.02 and y + h <= sh_h + 0.02, f"{element['id']}: box {box} outside slide canvas ({sw:.2f}x{sh_h:.2f} in)")
     return (Inches(max(0.0, x)), Inches(max(0.0, y)), Inches(w), Inches(h))
 
@@ -385,6 +486,7 @@ def add_native_chart(slide: Any, bounds: Tuple[int, int, int, int], item: Dict[s
         "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
         "stacked_column": XL_CHART_TYPE.COLUMN_STACKED,
         "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+        "stacked_bar": XL_CHART_TYPE.BAR_STACKED,
         "line": XL_CHART_TYPE.LINE_MARKERS,
         "scatter": XL_CHART_TYPE.XY_SCATTER,
     }
@@ -401,8 +503,8 @@ def add_native_chart(slide: Any, bounds: Tuple[int, int, int, int], item: Dict[s
         for s in item["series"]:
             if s.get("evidence") or s.get("uncertainty") or not fallback_ev:
                 resolve_refs(s, sources, f"{item['id']}/{s['label']}")
-            xs = s.get("x_values") if s.get("x_values") is not None else (s.get("x") if s.get("x") is not None else (item.get("x_values") or []))
-            ys = s.get("values") if s.get("values") is not None else (s.get("y_values") if s.get("y_values") is not None else (s.get("y") or []))
+            xs = _coerce_num_list(s.get("x_values") if s.get("x_values") is not None else (s.get("x") if s.get("x") is not None else (item.get("x_values") or [])))
+            ys = _coerce_num_list(s.get("values") if s.get("values") is not None else (s.get("y_values") if s.get("y_values") is not None else (s.get("y") or [])))
             require(len(xs) == len(ys) and len(xs) > 0 and finite_nums(xs) and finite_nums(ys), f"{item['id']}/{s['label']}: invalid scatter x_values/values")
             ser = data.add_series(str(s["label"]))
             for xv, yv in zip(xs, ys):
@@ -415,7 +517,8 @@ def add_native_chart(slide: Any, bounds: Tuple[int, int, int, int], item: Dict[s
         for s in item["series"]:
             if s.get("evidence") or s.get("uncertainty") or not fallback_ev:
                 resolve_refs(s, sources, f"{item['id']}/{s['label']}")
-            vals = s.get("values") or []
+            vals = _coerce_num_list(s.get("values") or [])
+            s["values"] = vals
             require(len(vals) == len(cats) and finite_nums(vals), f"{item['id']}/{s['label']}: values must match categories length with finite numbers")
             data.add_series(str(s["label"]), vals)
 
@@ -445,7 +548,7 @@ def add_native_chart(slide: Any, bounds: Tuple[int, int, int, int], item: Dict[s
         ch.value_axis.axis_title.text_frame.paragraphs[0].font.size = Pt(11)
         ch.value_axis.axis_title.text_frame.paragraphs[0].font.bold = True
     ch.value_axis.tick_labels.font.size = Pt(10)
-    if ctype_key in ("column", "stacked_column", "bar"):
+    if ctype_key in ("column", "stacked_column", "bar", "stacked_bar"):
         all_v = [v for s in item["series"] for v in s["values"]]
         if all_v and all(v >= 0 for v in all_v):
             ch.value_axis.minimum_scale = 0
@@ -532,7 +635,9 @@ def add_element(
     if item["kind"] == "image":
         raw_p = Path(item["file"])
         img_path = raw_p if raw_p.is_absolute() else (plan_path.parent / raw_p).resolve()
-        require(img_path.exists(), f"{key}: image file not found: {img_path}")
+        if not img_path.exists():
+            warnings.append(f"{key}: image file not found, element skipped: {img_path}")
+            return {"id": key, "kind": "image", "evidence": src_ids, "skipped": True, "reason": f"image file not found: {img_path}"}
         with Image.open(img_path) as pic:
             iw, ih = pic.size
         x, y, w, h = bounds
@@ -554,6 +659,8 @@ def add_element(
             cp.font.italic = True
             cp.font.color.rgb = parse_rgb("#475569")
             cp.alignment = PP_ALIGN.CENTER
+        if not str(item.get("selection_reason", "") or "").strip():
+            warnings.append(f"{key}: image selection_reason missing; caption/page/body-mention review is not recorded.")
         meta.update(
             {
                 "file": str(img_path),
@@ -562,6 +669,8 @@ def add_element(
                 "figure": item.get("figure"),
                 "caption": cap or None,
                 "evidence_kind": item.get("evidence_kind"),
+                "candidate_id": item.get("candidate_id"),
+                "selection_reason": item.get("selection_reason"),
             }
         )
     elif item["kind"] == "chart":
@@ -753,6 +862,20 @@ def write_speaker_notes(
             val = str(raw_v or "").strip()
         if val:
             sections.append(f"{heading}: {val}")
+    qa_pairs = notes.get("qa_pairs") or notes.get("qa") or []
+    if qa_pairs:
+        require(isinstance(qa_pairs, list), f"{item['id']}: notes.qa_pairs must be a list")
+        qa_lines = []
+        for q_idx, pair in enumerate(qa_pairs, 1):
+            require(isinstance(pair, dict), f"{item['id']}: notes.qa_pairs[{q_idx}] must be an object")
+            question = str(pair.get("question", "")).strip()
+            answer = str(pair.get("answer", "")).strip()
+            require(bool(question) and bool(answer), f"{item['id']}: each Q&A pair requires question and answer")
+            refs = pair.get("evidence", [])
+            require(isinstance(refs, list) and all(ref in sources for ref in refs), f"{item['id']}: Q&A has unknown evidence IDs")
+            ref_label = f" [Evidence: {', '.join(refs)}]" if refs else " [Evidence: not specified]"
+            qa_lines.append(f"Q{q_idx}: {question}\nA{q_idx}: {answer}{ref_label}")
+        sections.append("Likely Q&A:\n" + "\n\n".join(qa_lines))
     if used_ids:
         ev_lines = [f"- [{sid}] {sources[sid]['file']} | {sources[sid]['locator']}" for sid in used_ids]
         sections.append("Evidence:\n" + "\n".join(ev_lines))
@@ -765,7 +888,131 @@ def write_speaker_notes(
     return notes, full_notes
 
 
+def _normalize_plan_aliases(plan: Dict[str, Any]) -> Dict[str, Any]:
+    if "starting_deck" not in plan:
+        for alias in ("source_deck", "input_deck"):
+            if plan.get(alias):
+                plan["starting_deck"] = plan.pop(alias)
+                break
+    for sl in plan.get("slides") or []:
+        # Common authoring aliases. Preserve canonical fields when both are supplied.
+        if "notes" not in sl:
+            if "speaker_notes" in sl:
+                sl["notes"] = sl.pop("speaker_notes")
+            elif "note" in sl:
+                note = sl.pop("note")
+                sl["notes"] = note if isinstance(note, dict) else {"guide": str(note)}
+        if "bullets" not in sl and "body" in sl:
+            body = sl.pop("body")
+            if isinstance(body, dict):
+                body = body.get("bullets", body.get("paragraphs", body.get("text", body.get("content", []))))
+            if isinstance(body, str):
+                body = [line for line in body.splitlines() if line.strip()]
+            sl["bullets"] = body if isinstance(body, list) else [str(body)]
+        if "bullets" not in sl and "content" in sl:
+            content = sl.pop("content")
+            if isinstance(content, str):
+                content = [line for line in content.splitlines() if line.strip()]
+            sl["bullets"] = content if isinstance(content, list) else [str(content)]
+        if not sl.get("evidence") and not sl.get("uncertainty"):
+            inferred = []
+            for el in sl.get("elements") or []:
+                for eid in (el.get("evidence") or []):
+                    if eid not in inferred:
+                        inferred.append(eid)
+            if inferred:
+                sl["evidence"] = inferred
+        phs = sl.get("placeholders")
+        if isinstance(phs, dict):
+            role_idx = {"title": 0, "subtitle": 1, "body": 1, "content": 1}
+            norm_phs = []
+            for k, v in phs.items():
+                idx_val = role_idx.get(str(k).lower())
+                if idx_val is None:
+                    try:
+                        idx_val = int(k)
+                    except ValueError:
+                        continue
+                if (idx_val == 0 and sl.get("title")) or (idx_val == 1 and sl.get("subtitle")):
+                    continue
+                norm_phs.append({"idx": idx_val, "text": "\n".join(str(x) for x in v) if isinstance(v, list) else str(v)})
+            sl["placeholders"] = norm_phs
+        for el_idx, el in enumerate(sl.get("elements") or [], 1):
+            if not el.get("id"):
+                el["id"] = f"{sl.get('id', 'slide')}_el{el_idx}"
+            if "zone" not in el and el.get("region") is not None:
+                el["zone"] = el.pop("region")
+            if "box_inches" not in el:
+                for k in ("box", "bbox", "rect"):
+                    if el.get(k) is not None:
+                        el["box_inches"] = el.pop(k)
+                        break
+            if "file" not in el:
+                for k in ("path", "image"):
+                    if el.get(k) is not None:
+                        el["file"] = el.pop(k)
+                        break
+            if "text" not in el:
+                for k in ("body", "content"):
+                    if el.get(k) is not None:
+                        el["text"] = el.pop(k)
+                        break
+            if "bullets" in el and "text" not in el:
+                el["text"] = el.pop("bullets")
+            elif "items" in el and "text" not in el:
+                el["text"] = el.pop("items")
+            elif "points" in el and "text" not in el:
+                el["text"] = el.pop("points")
+            if isinstance(el.get("text"), list):
+                el["text"] = "\n".join(str(x) for x in el["text"])
+            if "chart_type" not in el and "type" in el:
+                el["chart_type"] = el.pop("type")
+            chart_aliases = {
+                "horizontal_bar": "bar", "bar_horizontal": "bar", "hbar": "bar",
+                "vertical_bar": "column", "column_chart": "column",
+                "stacked": "stacked_column", "stacked_bar_horizontal": "stacked_bar",
+            }
+            if str(el.get("chart_type", "")).lower() in chart_aliases:
+                el["chart_type"] = chart_aliases[str(el["chart_type"]).lower()]
+            for ser in el.get("series") or []:
+                if isinstance(ser, dict) and "label" not in ser and "name" in ser:
+                    ser["label"] = ser.pop("name")
+            if "headers" in el and el["headers"]:
+                hdr = el.pop("headers")
+                rows = list(el.get("rows") or [])
+                if not rows or rows[0] != hdr:
+                    el["rows"] = [hdr] + rows
+    return plan
+
+
+def _check_audience_density(plan: Dict[str, Any], warnings: List[str]) -> None:
+    prof_path = SCRIPT_DIR.parent / "references" / "audience_profiles.json"
+    if not prof_path.is_file():
+        return
+    try:
+        profs = json.loads(prof_path.read_text(encoding="utf-8")).get("duration_profiles", {})
+    except Exception:
+        return
+    max_s = plan.get("max_seconds")
+    if max_s is None:
+        return
+    ms = float(max_s)
+    key = "lightning_5min" if ms <= 360 else ("conference_10min" if ms <= 720 else ("seminar_15min" if ms <= 1080 else "defense_25min"))
+    dp = profs.get(key, {})
+    max_b = dp.get("max_bullets_per_slide")
+    if not max_b:
+        return
+    for idx, sl in enumerate(plan.get("slides") or [], 1):
+        for el in sl.get("elements") or []:
+            if el.get("kind") == "text":
+                txt = el.get("text", "")
+                lines = [ln for ln in (txt if isinstance(txt, list) else str(txt).splitlines()) if str(ln).strip()]
+                if len(lines) > max_b:
+                    warnings.append(f"Slide {idx}: {len(lines)} text lines/bullets exceeds {key} profile limit ({max_b}); consider tightening for {int(ms)}s talk.")
+
+
 def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict[str, Any], str]:
+    plan = _normalize_plan_aliases(plan)
     mode = str(plan.get("mode", "new")).lower()
     require(mode in ("new", "edit"), "plan.mode must be 'new' or 'edit'")
 
@@ -843,6 +1090,7 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
     warnings: List[str] = []
     slide_records: List[Dict[str, Any]] = []
     modified_orig_nums: set = set()
+    used_source_ids: set = set()
     total_seconds = 0.0
     timed_count = 0
 
@@ -916,7 +1164,7 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
                             sref = b["source_ref"]
                             srefs = [sref] if isinstance(sref, str) else list(sref)
                             for sr in srefs:
-                                require(sr in sources, f"{key}/bullet: unknown source_ref '{sr}'")
+                                require_classified_source(sr, sources, f"{key}/bullet")
                                 if sr not in used_ids:
                                     used_ids.append(sr)
                         lead = str(b.get("lead", "") or "").strip()
@@ -975,7 +1223,8 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
             placed = add_element(slide, elem, prs, plan_path, sources, warnings, slide_ev=used_ids)
             if elem["kind"] == "chart":
                 for ser in elem.get("series") or []:
-                    used_ids.extend(ser.get("evidence") or [])
+                    if ser.get("evidence") or ser.get("uncertainty"):
+                        used_ids.extend(resolve_refs(ser, sources, f"{key}/series"))
             used_ids.extend(placed["evidence"])
             if elem["kind"] == "text":
                 visible_text_parts.append(str(elem.get("text", "")))
@@ -1020,6 +1269,13 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
         pacing_info = None
         redundancy_ratio = None
         if "notes" in item and item["notes"] is not None:
+            qa_pairs = item["notes"].get("qa_pairs", item["notes"].get("qa", [])) if isinstance(item["notes"], dict) else []
+            for pair in qa_pairs or []:
+                if isinstance(pair, dict):
+                    for qref in pair.get("evidence", []) or []:
+                        require_classified_source(qref, sources, f"{key}/Q&A")
+                        if qref not in used_ids:
+                            used_ids.append(qref)
             notes_meta, full_notes_txt = write_speaker_notes(slide, item, sources, used_ids)
             guide_only = notes_meta["guide"]
             units_cnt, lang = count_speech_units(guide_only + " " + str(notes_meta.get("figure_reading", "")) + " " + str(notes_meta.get("transition", "")))
@@ -1044,6 +1300,7 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
             timed_count += 1
 
         # Determine final 1-based slide page number
+        used_source_ids.update(used_ids)
         final_page = list(prs.slides).index(slide) + 1
         slide_records.append(
             {
@@ -1073,6 +1330,10 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
             }
         )
 
+    for sid in sorted(used_source_ids):
+        if not str(sources[sid].get("evidence_excerpt", "") or "").strip():
+            warnings.append(f"Source {sid}: evidence_excerpt missing; claim-to-source semantic review is not recorded.")
+
     # Hard structural constraints from workorder
     final_count = len(prs.slides)
     if plan.get("slide_count") is not None:
@@ -1082,6 +1343,8 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
     _max_sec = plan.get("max_seconds") if plan.get("max_seconds") is not None else plan.get("duration_seconds")
     if _max_sec is not None:
         require(total_seconds <= float(_max_sec) + 1e-6, f"Planned speaking time {total_seconds}s exceeds max_seconds {_max_sec}s")
+
+    remove_orphan_slide_parts(prs)
 
     out_pptx.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(out_pptx))
@@ -1096,18 +1359,19 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
     if mode == "edit" and orig_slide_hashes:
         after_slide_hashes = canonical_parts(out_pptx, SLIDE_PART_RE)
         for orig_i, sl_obj in kept_orig_map.items():
-            if orig_i in modified_orig_nums:
-                continue
             pname = str(sl_obj.part.partname).lstrip("/")
             if orig_slide_hashes.get(pname) == after_slide_hashes.get(pname):
+                # Byte equality is the evidence: a directive that only changed timing or
+                # evidence metadata still leaves the original slide visually untouched.
                 untouched_verified.append(orig_i)
-            else:
+            elif orig_i not in modified_orig_nums:
                 warnings.append(f"Untargeted original slide {orig_i} ({pname}) XML differed after save.")
 
     # Round-trip reopen check
     reopened = Presentation(str(out_pptx))
     require(len(reopened.slides) == final_count, "PPTX round-trip reopen changed slide count")
 
+    _check_audience_density(plan, warnings)
     slide_records.sort(key=lambda r: r["page"])
     report = {
         "generator": f"paper-to-ppt-forge/build_deck.py {VERSION}",
@@ -1167,6 +1431,12 @@ def compose(plan: Dict[str, Any], plan_path: Path, out_pptx: Path) -> Tuple[Dict
             md_notes.append(f"- **Conditions & Caveats**: {nm['caveats']}")
         if nm.get("questions"):
             md_notes.append(f"- **Anticipated Q&A**: {nm['questions']}")
+        for q_idx, pair in enumerate(nm.get("qa_pairs", nm.get("qa", [])) or [], 1):
+            if isinstance(pair, dict):
+                md_notes.append(f"- **Q{q_idx}**: {pair.get('question', '')}")
+                md_notes.append(f"  - **Answer**: {pair.get('answer', '')}")
+                if pair.get("evidence"):
+                    md_notes.append(f"  - **Evidence**: {', '.join(pair['evidence'])}")
         if sr["evidence_locators"]:
             locs = "; ".join(f"[{e['id']}] {e['file']} ({e['locator']})" for e in sr["evidence_locators"])
             md_notes.append(f"- **Evidence**: {locs}")

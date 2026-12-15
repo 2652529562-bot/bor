@@ -24,13 +24,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zipfile import ZipFile
 
 from lxml import etree
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageStat
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ooxml_compat import MSO_SHAPE_TYPE, Presentation
 
@@ -39,6 +40,124 @@ DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def normalize_render_text(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value or "").casefold()
+    value = value.translate(str.maketrans({"−": "-", "–": "-", "—": "-", " ": " "}))
+    return re.sub(r"\s+", "", value)
+
+
+def text_survival(expected: str, rendered_page: str) -> Dict[str, Any]:
+    exp = normalize_render_text(expected)
+    page = normalize_render_text(rendered_page)
+    if not exp:
+        return {"ok": True, "mode": "empty", "token_coverage": 1.0}
+    if exp in page:
+        return {"ok": True, "mode": "exact", "token_coverage": 1.0}
+    raw_tokens = re.findall(r"[\u4e00-\u9fff]+|[a-z0-9]+(?:[./%+\-][a-z0-9]+)*", (expected or "").casefold())
+    tokens: List[str] = []
+    for raw_token in raw_tokens:
+        token = normalize_render_text(raw_token)
+        if re.fullmatch(r"[\u4e00-\u9fff]+", token):
+            tokens.extend([token[i:i+2] for i in range(max(1, len(token) - 1))] if len(token) > 1 else [token])
+        elif len(token) >= 2:
+            tokens.append(token)
+    if not tokens:
+        tokens = [exp]
+    found = [token in page for token in tokens]
+    coverage = sum(found) / max(1, len(found))
+    # PDF extractors may interleave table/chart text blocks. Token coverage tolerates
+    # reading-order changes but still catches missing beginnings/endings and truncation.
+    ok = coverage >= 0.95 and found[0] and found[-1]
+    return {"ok": ok, "mode": "token_coverage", "token_coverage": round(coverage, 3), "missing_tokens": [t for t, hit in zip(tokens, found) if not hit][:12]}
+
+
+def slide_expected_text(slide: Any) -> List[Dict[str, str]]:
+    """Collect authored text from the actual PPTX objects for rendered-PDF survival checks."""
+    expected: List[Dict[str, str]] = []
+    for sh in slide.shapes:
+        name = sh.name or f"shape_{sh.shape_id}"
+        if sh.has_text_frame and sh.text and sh.text.strip():
+            expected.append({"shape": name, "text": sh.text.strip()})
+        if sh.has_table:
+            for ri, row in enumerate(sh.table.rows, 1):
+                for ci, cell in enumerate(row.cells, 1):
+                    if cell.text and cell.text.strip():
+                        expected.append({"shape": f"{name}/r{ri}c{ci}", "text": cell.text.strip()})
+    # De-duplicate repeated shape/table strings while preserving order.
+    seen = set()
+    result = []
+    for rec in expected:
+        key = normalize_render_text(rec["text"])
+        if key and key not in seen:
+            seen.add(key)
+            result.append(rec)
+    return result
+
+
+def pixel_metrics(path: Path) -> Dict[str, Any]:
+    """Dependency-light pixel check using Pillow only (no NumPy/OpenCV requirement)."""
+    with Image.open(path) as im:
+        gray = im.convert("L")
+        width, height = gray.size
+        hist = gray.histogram()
+        total = max(1, width * height)
+        ink = sum(hist[:248]) / total
+        variance = ImageStat.Stat(gray).stddev[0]
+        border = max(1, int(min(width, height) * 0.005))
+        strips = [
+            gray.crop((0, 0, width, border)),
+            gray.crop((0, height - border, width, height)),
+            gray.crop((0, border, border, max(border, height - border))),
+            gray.crop((width - border, border, width, max(border, height - border))),
+        ]
+        edge_ink_pixels = sum(sum(strip.histogram()[:248]) for strip in strips)
+        edge_pixels = max(1, sum(strip.width * strip.height for strip in strips))
+        edge_ink = edge_ink_pixels / edge_pixels
+        return {
+            "width": width,
+            "height": height,
+            "ink_fraction": round(ink, 6),
+            "grayscale_stddev": round(variance, 3),
+            "edge_ink_fraction": round(edge_ink, 4),
+            "blank": bool(ink < 0.0001 and variance < 0.5),
+        }
+
+
+def audit_text_contrast(page: Any, png_path: Path, dpi: int) -> List[Dict[str, Any]]:
+    """Detect rendered text whose foreground is too close to the local background."""
+    scale = dpi / 72.0
+    checks: List[Dict[str, Any]] = []
+    with Image.open(png_path) as im:
+        gray = im.convert("L")
+        for block in (page.get_text("dict") or {}).get("blocks", []):
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    txt = str(span.get("text", "")).strip()
+                    if len(txt) < 2:
+                        continue
+                    color = int(span.get("color", 0))
+                    fg = round(0.2126 * ((color >> 16) & 255) + 0.7152 * ((color >> 8) & 255) + 0.0722 * (color & 255))
+                    x0, y0, x1, y1 = span.get("bbox", (0, 0, 0, 0))
+                    box = (
+                        max(0, int(x0 * scale)), max(0, int(y0 * scale)),
+                        min(gray.width, max(1, int(x1 * scale))), min(gray.height, max(1, int(y1 * scale))),
+                    )
+                    if box[2] <= box[0] or box[3] <= box[1]:
+                        continue
+                    hist = gray.crop(box).histogram()
+                    total = sum(hist)
+                    acc = 0
+                    bg = 255
+                    for level, count in enumerate(hist):
+                        acc += count
+                        if acc >= total * 0.5:
+                            bg = level
+                            break
+                    contrast = abs(bg - fg)
+                    checks.append({"text": txt[:80], "foreground_luma": fg, "background_median_luma": bg, "contrast": contrast})
+    return checks
 
 
 def export_libreoffice(soffice: str, pptx: Path, pdf_out: Path) -> None:
@@ -134,6 +253,23 @@ def shape_is_visible_content(sh: Any, slide_w: float, slide_h: float) -> bool:
     if sh.has_text_frame and sh.text.strip():
         return True
     return False
+
+
+def count_slide_visible_words(slide: Any, slide_h: float) -> int:
+    import re as _re_w
+    total = 0
+    for sh in slide.shapes:
+        if not sh.has_text_frame or not sh.text.strip():
+            continue
+        top_in = (sh.top / 914400.0) if sh.top is not None else 0.0
+        if top_in >= slide_h - 0.55:
+            continue
+        txt = sh.text.strip()
+        cjk = len(_re_w.findall(r"[\u4e00-\u9fff]", txt))
+        non_cjk = _re_w.sub(r"[\u4e00-\u9fff]+", " ", txt)
+        words = len([w for w in non_cjk.split() if w])
+        total += words + int(round(cjk / 2.0))
+    return total
 
 
 def audit_slide_geometry(slide: Any, slide_w: float, slide_h: float) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -240,10 +376,28 @@ def main() -> int:
                 raise ValueError(f"Invalid --expect '{spec}'")
             expected.setdefault(p_idx, []).append(txt)
 
+        errors: List[str] = []
+        warnings: List[str] = []
+        map_data: Dict[str, Any] = {}
+        if args.evidence_map:
+            if not args.evidence_map.is_file():
+                errors.append(f"Evidence map not found: {args.evidence_map}")
+            else:
+                try:
+                    map_data = json.loads(args.evidence_map.read_text(encoding="utf-8-sig"))
+                    map_hash = map_data.get("pptx_sha256")
+                    if map_hash and map_hash != digest(src):
+                        errors.append("Evidence map PPTX SHA-256 does not match the deck being rendered.")
+                    if map_data.get("slides_total") is not None and int(map_data["slides_total"]) != n_slides:
+                        errors.append(f"Evidence map lists {map_data['slides_total']} slides but PPTX contains {n_slides}.")
+                except Exception as exc:
+                    errors.append(f"Evidence map could not be parsed: {exc}")
+
         out_dir = args.output_dir.resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         pdf_path = out_dir / f"{src.stem}.pdf"
 
+        render_skipped_reason = None
         if args.existing_pdf:
             if not args.existing_pdf.is_file():
                 raise ValueError(f"--existing-pdf not found: {args.existing_pdf}")
@@ -251,11 +405,13 @@ def main() -> int:
                 shutil.copyfile(args.existing_pdf, pdf_path)
             engine, fallbacks = args.renderer or "external_native_pdf", []
         else:
-            engine, fallbacks = export_pdf(src, pdf_path, args.backend)
+            try:
+                engine, fallbacks = export_pdf(src, pdf_path, args.backend)
+            except RuntimeError as exc:
+                engine, fallbacks = None, [str(exc)]
+                render_skipped_reason = str(exc)
 
         import importlib.util
-        errors: List[str] = []
-        warnings: List[str] = []
         checks: List[Dict[str, Any]] = []
         png_paths: List[Path] = []
         master_parts: List[str] = []
@@ -267,12 +423,70 @@ def main() -> int:
             import fitz as _fitz_ra  # type: ignore
         except Exception:
             _fitz_ra = None
-        if _fitz_ra is not None:
+        pdftotext = shutil.which("pdftotext")
+        poppler_page_texts: Optional[List[str]] = None
+        text_extractor = "unavailable"
+        if pdftotext and pdf_path.is_file():
+            try:
+                txt_proc = subprocess.run(
+                    [pdftotext, "-layout", "-enc", "UTF-8", str(pdf_path), "-"],
+                    capture_output=True, text=True, timeout=45, check=False,
+                )
+                if txt_proc.returncode == 0:
+                    raw_pages = txt_proc.stdout.split("\f")
+                    if raw_pages and not raw_pages[-1].strip():
+                        raw_pages.pop()
+                    poppler_page_texts = raw_pages
+                    text_extractor = "pdftotext"
+            except Exception as exc:
+                warnings.append(f"pdftotext extraction failed: {exc}")
+        if render_skipped_reason is not None:
+            warnings.append(f"PDF/PNG visual audit skipped ({render_skipped_reason}); running OOXML-only geometry audit.")
+            warnings.append("Rendered PDF text and pixel checks are unavailable; this is not a complete visual verification.")
+            for idx, slide in enumerate(prs.slides, start=1):
+                overlaps, clipped = audit_slide_geometry(slide, slide_w_in, slide_h_in)
+                vis_words = count_slide_visible_words(slide, slide_h_in)
+                if idx > 1 and vis_words > 95:
+                    warnings.append(f"Slide {idx}: high visible text density ({vis_words} words-eq); consider condensing for audience readability.")
+                if overlaps:
+                    errors.append(f"Slide {idx}: visible content overlap(s): {overlaps[:5]}")
+                if clipped:
+                    errors.append(f"Slide {idx}: shape(s) clip beyond canvas: {clipped[:5]}")
+                mpart = str(slide.slide_layout.slide_master.part.partname).lstrip("/")
+                master_parts.append(mpart)
+                if idx > 1 and slide.shapes.title and slide.shapes.title.top is not None:
+                    content_title_tops.append(round(slide.shapes.title.top / 914400.0, 2))
+                notes_tf = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+                checks.append({
+                    "page": idx,
+                    "title": slide.shapes.title.text.strip() if (slide.shapes.title and slide.shapes.title.text) else None,
+                    "layout": slide.slide_layout.name,
+                    "master_part": mpart,
+                    "native_text_shapes": sum(1 for sh in slide.shapes if sh.has_text_frame and sh.text.strip()),
+                    "native_charts": sum(1 for sh in slide.shapes if sh.has_chart),
+                    "native_tables": sum(1 for sh in slide.shapes if sh.has_table),
+                    "pictures": sum(1 for sh in slide.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE),
+                    "speaker_notes_present": bool(notes_tf and notes_tf.text.strip()),
+                    "visible_word_eq": vis_words,
+                    "size_matches_native": True,
+                    "shape_overlaps": overlaps,
+                    "clipped_shapes": clipped,
+                })
+        elif _fitz_ra is not None:
             fitz = _fitz_ra
+            if text_extractor == "unavailable":
+                text_extractor = "pymupdf"
+            page_texts: List[str] = []
             with fitz.open(str(pdf_path)) as doc:
                 if not doc.is_pdf or len(doc) != n_slides:
                     errors.append(f"PDF has {len(doc)} pages for {n_slides} PPTX slides.")
                 for idx, (page, slide) in enumerate(zip(doc, prs.slides), start=1):
+                    page_text = (
+                        poppler_page_texts[idx - 1]
+                        if poppler_page_texts is not None and idx - 1 < len(poppler_page_texts)
+                        else (page.get_text("text") or "")
+                    )
+                    page_texts.append(page_text)
                     pts = [round(page.rect.width, 2), round(page.rect.height, 2)]
                     size_ok = all(abs(a - b) <= 2.0 for a, b in zip(pts, exp_pts))
                     if not size_ok:
@@ -283,24 +497,36 @@ def main() -> int:
                     pix.save(str(png_p))
                     png_paths.append(png_p)
 
-                    samples = pix.samples
-                    first_b = samples[0] if samples else 255
-                    blank = (not page.get_contents()) or (not samples) or all(b == first_b for b in samples[::17])
-                    if blank and samples:
-                        blank = all(b == first_b for b in samples)
-                    if blank:
+                    px = pixel_metrics(png_p)
+                    if px["blank"]:
                         errors.append(f"Slide {idx}: rendered PNG appears blank.")
 
                     overlaps, clipped = audit_slide_geometry(slide, slide_w_in, slide_h_in)
+                    vis_words = count_slide_visible_words(slide, slide_h_in)
+                    if idx > 1 and vis_words > 95:
+                        warnings.append(f"Slide {idx}: high visible text density ({vis_words} words-eq); consider condensing for audience readability.")
                     if overlaps:
-                        warnings.append(f"Slide {idx}: {len(overlaps)} visible content overlap(s): {overlaps[:3]}")
+                        errors.append(f"Slide {idx}: visible content overlap(s): {overlaps[:5]}")
                     if clipped:
-                        warnings.append(f"Slide {idx}: shape(s) clip beyond canvas: {clipped[:3]}")
+                        errors.append(f"Slide {idx}: shape(s) clip beyond canvas: {clipped[:5]}")
+
+                    contrast_checks = audit_text_contrast(page, png_p, args.dpi)
+                    low_contrast = [c for c in contrast_checks if c["contrast"] < 35]
+                    if low_contrast:
+                        errors.append(f"Slide {idx}: low-contrast/white-on-white text detected: {low_contrast[:5]}")
 
                     t_checks = check_phrases(page, expected.get(idx, []))
                     missing_txt = [k for k, ok in t_checks.items() if not ok]
                     if missing_txt:
                         errors.append(f"Slide {idx}: expected PDF text missing: {missing_txt}")
+
+                    pdf_norm = normalize_render_text(page_text)
+                    survival = []
+                    for exp in slide_expected_text(slide):
+                        sv = text_survival(exp["text"], page_text)
+                        survival.append({"shape": exp["shape"], "chars": len(normalize_render_text(exp["text"])), **sv})
+                        if not sv["ok"]:
+                            errors.append(f"Slide {idx}: rendered PDF is missing or truncating text from {exp['shape']}: {exp['text'][:100]!r}")
 
                     mpart = str(slide.slide_layout.slide_master.part.partname).lstrip("/")
                     master_parts.append(mpart)
@@ -323,6 +549,7 @@ def main() -> int:
                             "native_tables": sum(1 for s in slide.shapes if s.has_table),
                             "pictures": sum(1 for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE),
                             "speaker_notes_present": bool(notes_tf and notes_tf.text.strip()),
+                            "visible_word_eq": vis_words,
                             "pdf_points": pts,
                             "size_matches_native": size_ok,
                             "pdf_selectable_chars": len((page.get_text("text") or "").strip()),
@@ -331,8 +558,11 @@ def main() -> int:
                             "shape_overlaps": overlaps,
                             "clipped_shapes": clipped,
                             "text_checks": t_checks,
+                            "text_survival_checks": survival,
+                            "text_contrast_checks": contrast_checks,
                             "png": str(png_p),
                             "pixel_size": [pix.width, pix.height],
+                            "pixel_metrics": px,
                             "png_sha256": digest(png_p),
                         }
                     )
@@ -364,13 +594,13 @@ def main() -> int:
             subprocess.run([pdftoppm, "-png", "-r", str(args.dpi), str(pdf_path), str(raw_pref)], check=True, timeout=120)
             raw_imgs = sorted(out_dir.glob("_raw_slide-*.png"), key=lambda x: int(_re.search(r"-(\d+)\.png$", x.name).group(1)))
 
-            # Extract text per page via pdftotext
+            # Extract text per page via Poppler (independent of the renderer).
             page_texts = [""] * n_slides
-            if shutil.which("pdftotext"):
-                ptxt = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", str(pdf_path), "-"], capture_output=True, text=True, timeout=30).stdout
-                split_t = ptxt.split("\f")
-                for i in range(min(n_slides, len(split_t))):
-                    page_texts[i] = split_t[i]
+            if poppler_page_texts is not None:
+                for i in range(min(n_slides, len(poppler_page_texts))):
+                    page_texts[i] = poppler_page_texts[i]
+            else:
+                warnings.append("PDF text extraction unavailable; slide text survival could not be independently verified.")
 
             # Extract PDF fonts via pdffonts
             pdf_font_names = []
@@ -397,31 +627,22 @@ def main() -> int:
                 if not size_ok:
                     warnings.append(f"Slide {idx}: PDF size {pts} pt differs from PPTX canvas.")
                 pw_px, ph_px = 0, 0
-                blank = True
+                px = None
                 if png_p.exists():
                     with Image.open(png_p) as im:
                         pw_px, ph_px = im.size
-                    try:
-                        import cv2, numpy as np
-                        arr = cv2.imread(str(png_p), cv2.IMREAD_GRAYSCALE)
-                        if arr is not None:
-                            ink = float(np.mean(arr < 248))
-                            blank = ink < 0.002
-                            b = max(1, min(2, min(arr.shape) // 50))
-                            edge = np.zeros_like(arr, dtype=bool)
-                            edge[:b, :] = True; edge[-b:, :] = True; edge[:, :b] = True; edge[:, -b:] = True
-                            if float(np.mean((arr < 248)[edge])) > 0.03:
-                                warnings.append(f"Slide {idx}: possible edge clipping detected by OpenCV pixel QA.")
-                    except Exception:
-                        blank = False
-                if blank:
+                    px = pixel_metrics(png_p)
+                if px is None or px["blank"]:
                     errors.append(f"Slide {idx}: rendered PNG appears blank.")
 
                 overlaps, clipped = audit_slide_geometry(slide, slide_w_in, slide_h_in)
+                vis_words = count_slide_visible_words(slide, slide_h_in)
+                if idx > 1 and vis_words > 95:
+                    warnings.append(f"Slide {idx}: high visible text density ({vis_words} words-eq); consider condensing for audience readability.")
                 if overlaps:
-                    warnings.append(f"Slide {idx}: {len(overlaps)} visible content overlap(s): {overlaps[:3]}")
+                    errors.append(f"Slide {idx}: visible content overlap(s): {overlaps[:5]}")
                 if clipped:
-                    warnings.append(f"Slide {idx}: shape(s) clip beyond canvas: {clipped[:3]}")
+                    errors.append(f"Slide {idx}: shape(s) clip beyond canvas: {clipped[:5]}")
 
                 pg_txt = page_texts[idx - 1] if idx - 1 < len(page_texts) else ""
                 pg_norm = _re.sub(r"\s+", " ", pg_txt).lower()
@@ -432,6 +653,15 @@ def main() -> int:
                 missing_txt = [k for k, ok in t_checks.items() if not ok]
                 if missing_txt:
                     errors.append(f"Slide {idx}: expected PDF text missing: {missing_txt}")
+
+                pdf_norm = normalize_render_text(pg_txt)
+                survival = []
+                for exp in slide_expected_text(slide):
+                    sv = text_survival(exp["text"], pg_txt)
+                    survival.append({"shape": exp["shape"], "chars": len(normalize_render_text(exp["text"])), **sv})
+                    if not sv["ok"]:
+                        errors.append(f"Slide {idx}: rendered PDF is missing or truncating text from {exp['shape']}: {exp['text'][:100]!r}")
+                warnings.append(f"Slide {idx}: text contrast/white-on-white check unavailable without PyMuPDF.")
 
                 mpart = str(slide.slide_layout.slide_master.part.partname).lstrip("/")
                 master_parts.append(mpart)
@@ -448,6 +678,7 @@ def main() -> int:
                     "native_tables": sum(1 for sh in slide.shapes if sh.has_table),
                     "pictures": sum(1 for sh in slide.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE),
                     "speaker_notes_present": bool(notes_tf and notes_tf.text.strip()),
+                    "visible_word_eq": vis_words,
                     "pdf_points": pts,
                     "size_matches_native": size_ok,
                     "pdf_selectable_chars": len(pg_txt.strip()),
@@ -456,8 +687,11 @@ def main() -> int:
                     "shape_overlaps": overlaps,
                     "clipped_shapes": clipped,
                     "text_checks": t_checks,
+                    "text_survival_checks": survival,
+                    "text_contrast_checks": None,
                     "png": str(png_p),
                     "pixel_size": [pw_px, ph_px],
+                    "pixel_metrics": px,
                     "png_sha256": digest(png_p) if png_p.exists() else None,
                 })
 
@@ -483,15 +717,29 @@ def main() -> int:
         }
 
         contact_info = make_contact_sheet(png_paths, out_dir / "contact_sheet.png")
+        pixel_checks_complete = bool(checks) and all(c.get("pixel_metrics") for c in checks)
+        text_survival_complete = bool(checks) and all(c.get("text_survival_checks") is not None for c in checks) and text_extractor != "unavailable"
+        text_contrast_complete = bool(checks) and all(c.get("text_contrast_checks") is not None for c in checks)
+        core_visual_audit_complete = bool(
+            pdf_path.is_file() and contact_info and len(checks) == n_slides
+            and pixel_checks_complete and text_survival_complete
+        )
+        visual_audit_complete = bool(core_visual_audit_complete and text_contrast_complete)
         verdict = "FAIL" if errors else ("WARN" if warnings else "PASS")
         report = {
             "verdict": verdict,
             "pptx": str(src),
             "pptx_sha256": digest(src),
-            "pdf": str(pdf_path),
-            "pdf_sha256": digest(pdf_path),
+            "pdf": str(pdf_path) if pdf_path.is_file() else None,
+            "pdf_sha256": digest(pdf_path) if pdf_path.is_file() else None,
             "renderer": engine,
             "renderer_fallbacks": fallbacks,
+            "text_extractor": text_extractor,
+            "pixel_checks_complete": pixel_checks_complete,
+            "text_survival_complete": text_survival_complete,
+            "text_contrast_complete": text_contrast_complete,
+            "core_visual_audit_complete": core_visual_audit_complete,
+            "visual_audit_complete": visual_audit_complete,
             "slides_total": n_slides,
             "dpi": args.dpi,
             "batch_consistency": batch_consistency,
@@ -510,7 +758,7 @@ def main() -> int:
                     "slides_total": n_slides,
                     "single_master_coverage_pct": single_master_pct,
                     "title_top_spread_in": title_top_spread,
-                    "pdf": str(pdf_path),
+                    "pdf": str(pdf_path) if pdf_path.is_file() else None,
                     "contact_sheet": contact_info["path"] if contact_info else None,
                     "errors": errors,
                     "warnings": warnings,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -42,6 +43,36 @@ def _extract_contract_keys(oc: Any) -> List[str]:
     return []
 
 
+def _write_visual_review_template(preview_dir: Path, slide_pngs: List[str]) -> Optional[Path]:
+    """Create a hash-bound inspection checklist; completion requires a separate attestation."""
+    if not slide_pngs:
+        return None
+    review_path = preview_dir / "visual_review.md"
+    lines = [
+        "# Agent visual review — required",
+        "",
+        "Open the PDF/contact sheet and every slide PNG before checking any item.",
+        "This checklist records inspection; it is not automated proof of correctness.",
+        "Keep the file names and hashes unchanged, replace only [ ] with [x], and replace both placeholder notes below.",
+        "",
+    ]
+    for idx, name in enumerate(slide_pngs, 1):
+        p = Path(name)
+        digest = hashlib.sha256(p.read_bytes()).hexdigest()
+        lines.append(f"- [ ] Slide {idx} | file={p.name} | sha256={digest}")
+    lines.extend([
+        "",
+        "## Defects found and repairs made",
+        "PENDING",
+        "",
+        "## Remaining limitations or unavailable checks",
+        "PENDING",
+        "",
+    ])
+    review_path.write_text("\n".join(lines), encoding="utf-8")
+    return review_path
+
+
 def assemble_result(
     *,
     case_path: Optional[Path],
@@ -67,10 +98,14 @@ def assemble_result(
 
     case_id = case_data.get("case_id") or case_data.get("id") or plan_data.get("input_id") or "unknown_case"
     slide_pngs = [str(p) for p in sorted(preview_dir.glob("slide-*.png"))] if preview_dir.is_dir() else []
+    visual_review_path = _write_visual_review_template(preview_dir, slide_pngs)
     cs = preview_dir / "contact_sheet.png"
     contact_sheet = str(cs) if cs.is_file() else None
 
     uncertainties: List[Any] = []
+    for pdf_rec in intake_data.get("pdfs", []):
+        for w in pdf_rec.get("warnings", []):
+            uncertainties.append({"source": f"paper_intake:{pdf_rec.get('filename', 'pdf')}", "note": w})
     for sl in map_data.get("slides", []):
         if sl.get("uncertainty"):
             uncertainties.append({"slide": sl["page"], "id": sl["id"], "note": sl["uncertainty"]})
@@ -81,7 +116,7 @@ def assemble_result(
     for e in audit_data.get("errors", []):
         uncertainties.append({"source": "render_audit_error", "note": e})
 
-    status = "completed" if (pptx_out.is_file() and pdf_out.is_file() and render_rc == 0) else "partial"
+    status = "partial"
     result: Dict[str, Any] = {
         "schema_version": "1.0.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -96,10 +131,22 @@ def assemble_result(
         "speaker_notes": str(notes_out) if notes_out.is_file() else None,
         "render_audit": str(audit_out) if audit_out.is_file() else None,
         "template_preserved_intact": map_data.get("template_preserved_intact"),
+        "change_records": {
+            "mode": map_data.get("mode"),
+            "input_sha256": map_data.get("input_sha256"),
+            "output_sha256": map_data.get("pptx_sha256"),
+            "template_xml_parts_verified": map_data.get("template_xml_parts_verified"),
+            "template_preserved_intact": map_data.get("template_preserved_intact"),
+            "removed_original_slides": map_data.get("removed_original_slides", []),
+            "untouched_original_slides_verified": map_data.get("untouched_original_slides_verified", []),
+            "slides_total": map_data.get("slides_total"),
+        },
         "slides_total": map_data.get("slides_total"),
         "timing": map_data.get("timing"),
         "source_hashes": intake_data.get("source_hashes"),
+        "sources": map_data.get("sources") or plan_data.get("sources") or [],
         "uncertainties": uncertainties,
+        "uncertainty": uncertainties,
     }
     aliases = {
         "pptx": result["editable_deck"],
@@ -121,6 +168,43 @@ def assemble_result(
         "missing_contract_keys": missing,
         "all_verified": len(missing) == 0,
     }
+    audit_data = _load_json(audit_out) or {}
+    render_verdict = str(audit_data.get("verdict") or "NOT_RUN").upper()
+    result["render_verdict"] = render_verdict
+    result["visual_audit_complete"] = bool(audit_data.get("visual_audit_complete", False))
+    result["core_visual_audit_complete"] = bool(audit_data.get("core_visual_audit_complete", False))
+    result["agent_visual_review"] = {
+        "required": bool(slide_pngs),
+        "completed": False,
+        "checklist": str(visual_review_path) if visual_review_path else None,
+        "receipt": None,
+        "note": "Open every listed PNG before completing the checklist; a receipt is an inspection attestation, not automated correctness proof.",
+    }
+    result["warnings"] = {
+        "intake": list(intake_data.get("warnings", [])) + [
+            f"{p.get('filename', 'PDF')}: {w}" for p in intake_data.get("pdfs", []) for w in p.get("warnings", [])
+        ],
+        "build": list(map_data.get("warnings", [])),
+        "render": list(audit_data.get("warnings", [])),
+    }
+    has_warnings = any(result["warnings"].values()) or bool(uncertainties)
+    if not pptx_out.is_file():
+        status = "failed"
+    elif not pdf_out.is_file() or not result["core_visual_audit_complete"]:
+        # A truthful editable partial delivery remains useful when rendering is unavailable,
+        # even if the case contract lists the unavailable PDF/PNG artifacts.
+        status = "partial"
+    elif missing:
+        status = "failed"
+    elif render_verdict == "FAIL" or render_rc != 0:
+        status = "failed"
+    elif render_verdict == "WARN" or not result["visual_audit_complete"] or has_warnings:
+        status = "completed_with_warnings"
+    elif render_verdict == "PASS":
+        status = "completed_with_warnings" if result["agent_visual_review"]["required"] else "completed"
+    else:
+        status = "partial"
+    result["status"] = status
     result_out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return result
 
@@ -181,8 +265,14 @@ def main() -> int:
         summary=args.summary,
         render_rc=render_rc,
     )
-    print(f"[PASS] Pipeline complete: pptx={pptx_out} status={res['status']} (render_rc={render_rc})")
-    return 0
+    prefix = {
+        "completed": "[PASS]",
+        "completed_with_warnings": "[WARN]",
+        "partial": "[PARTIAL]",
+        "failed": "[FAIL]",
+    }.get(res["status"], "[UNKNOWN]")
+    print(f"{prefix} Pipeline finished: pptx={pptx_out} status={res['status']} (render_rc={render_rc})")
+    return 1 if res["status"] == "failed" else (2 if res["status"] == "partial" else 0)
 
 
 if __name__ == "__main__":

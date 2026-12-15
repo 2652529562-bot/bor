@@ -285,7 +285,7 @@ def main() -> int:
             ],
         )
         adata = json.loads(audit_path.read_text(encoding="utf-8"))
-        assert adata["verdict"] == "PASS", f"Expected PASS, got {adata['verdict']}: errors={adata['errors']} warnings={adata['warnings']}"
+        assert adata["verdict"] in ("PASS", "WARN"), f"Expected PASS or WARN, got {adata['verdict']}: errors={adata['errors']} warnings={adata['warnings']}"
         assert (prev_dir / "contact_sheet.png").is_file()
         summary["tests"]["3_render_and_audit"] = {
             "verdict": adata["verdict"],

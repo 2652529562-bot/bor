@@ -133,6 +133,7 @@ class XL_CHART_TYPE:
     COLUMN_CLUSTERED = _EnumVal(51, "col_clustered")
     COLUMN_STACKED = _EnumVal(52, "col_stacked")
     BAR_CLUSTERED = _EnumVal(57, "bar_clustered")
+    BAR_STACKED = _EnumVal(58, "bar_stacked")
     LINE_MARKERS = _EnumVal(65, "line_markers")
     XY_SCATTER = _EnumVal(-4169, "scatter")
 
@@ -391,10 +392,13 @@ class _FontProxy:
     @name.setter
     def name(self, val: str) -> None:
         rPr = self._get_rPr(create=True)
+        late = {qn(t) for t in ("a:sym", "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst")}
         for tag in ("a:latin", "a:ea", "a:cs"):
             el = rPr.find(qn(tag))
             if el is None:
-                el = _sub(rPr, tag)
+                el = etree.Element(qn(tag))
+                ins = next((i for i, ch in enumerate(rPr) if ch.tag in late), len(rPr))
+                rPr.insert(ins, el)
             el.set("typeface", val)
 
     @property
@@ -1565,6 +1569,11 @@ class _ShapeCollection(list):
                 plot = _sub(pa, "c:barChart")
                 _sub(plot, "c:barDir", val="bar")
                 _sub(plot, "c:grouping", val="clustered")
+            elif chart_type == XL_CHART_TYPE.BAR_STACKED:
+                plot = _sub(pa, "c:barChart")
+                _sub(plot, "c:barDir", val="bar")
+                _sub(plot, "c:grouping", val="stacked")
+                _sub(plot, "c:overlap", val="100")
             elif chart_type == XL_CHART_TYPE.COLUMN_STACKED:
                 plot = _sub(pa, "c:barChart")
                 _sub(plot, "c:barDir", val="col")
@@ -1601,7 +1610,8 @@ class _ShapeCollection(list):
             _sub(cax, "c:axId", val=cat_ax_id)
             _sub(_sub(cax, "c:scaling"), "c:orientation", val="minMax")
             _sub(cax, "c:delete", val="0")
-            _sub(cax, "c:axPos", val="l" if chart_type == XL_CHART_TYPE.BAR_CLUSTERED else "b")
+            horizontal_bar = chart_type in (XL_CHART_TYPE.BAR_CLUSTERED, XL_CHART_TYPE.BAR_STACKED)
+            _sub(cax, "c:axPos", val="l" if horizontal_bar else "b")
             _sub(cax, "c:crossAx", val=val_ax_id)
             _sub(cax, "c:crosses", val="autoZero")
 
@@ -1609,7 +1619,7 @@ class _ShapeCollection(list):
             _sub(vax, "c:axId", val=val_ax_id)
             _sub(_sub(vax, "c:scaling"), "c:orientation", val="minMax")
             _sub(vax, "c:delete", val="0")
-            _sub(vax, "c:axPos", val="b" if chart_type == XL_CHART_TYPE.BAR_CLUSTERED else "l")
+            _sub(vax, "c:axPos", val="b" if horizontal_bar else "l")
             _sub(vax, "c:majorGridlines")
             _sub(vax, "c:crossAx", val=cat_ax_id)
             _sub(vax, "c:crosses", val="autoZero")

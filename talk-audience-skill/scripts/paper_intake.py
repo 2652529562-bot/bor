@@ -103,13 +103,112 @@ def discover_fonts() -> Dict[str, Any]:
 def probe_environment() -> Dict[str, Any]:
     cli_tools = ["soffice", "libreoffice", "pdftotext", "pdftoppm", "pdfinfo", "tesseract", "fc-list"]
     py_mods = ["fitz", "PIL", "lxml", "pandas", "openpyxl", "matplotlib", "win32com"]
+    package_status: Dict[str, bool] = {}
+    for module_name in py_mods:
+        try:
+            __import__(module_name)
+            package_status[module_name] = True
+        except Exception:
+            package_status[module_name] = False
+    tesseract_langs: List[str] = []
+    if shutil.which("tesseract"):
+        try:
+            proc = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10, check=False)
+            tesseract_langs = [line.strip() for line in proc.stdout.splitlines()[1:] if line.strip()]
+        except Exception:
+            tesseract_langs = []
     return {
         "python_version": sys.version.split()[0],
         "platform": sys.platform,
         "cli": {t: shutil.which(t) for t in cli_tools},
-        "python_packages": {m: bool(importlib.util.find_spec(m)) for m in py_mods},
+        "python_packages": package_status,
+        "tesseract_languages": tesseract_langs,
         "fonts": discover_fonts(),
     }
+
+
+def ocr_image_text(image_path: Path, language_preference: str = "eng+chi_sim") -> str:
+    """Run Tesseract only when installed; choose only language packs actually present."""
+    exe = shutil.which("tesseract")
+    if not exe or not image_path.is_file():
+        return ""
+    try:
+        langs_proc = subprocess.run([exe, "--list-langs"], capture_output=True, text=True, timeout=10, check=False)
+        available = {line.strip() for line in langs_proc.stdout.splitlines()[1:] if line.strip()}
+        requested = [x.strip() for x in str(language_preference or "eng+chi_sim").split("+") if x.strip()]
+        selected = [x for x in requested if x in available]
+        if not selected:
+            selected = [x for x in ("eng", "chi_sim", "chi_tra") if x in available]
+        if not selected:
+            return ""
+        proc = subprocess.run(
+            [exe, str(image_path), "stdout", "-l", "+".join(selected), "--psm", "3"],
+            capture_output=True, text=True, timeout=90, check=False,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def render_pdf_page_poppler(pdf_path: Path, page_number: int, out_path: Path, dpi: int) -> Optional[Path]:
+    exe = shutil.which("pdftoppm")
+    if not exe:
+        return None
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = out_path.with_suffix("")
+    try:
+        proc = subprocess.run(
+            [exe, "-f", str(page_number), "-l", str(page_number), "-singlefile", "-png", "-r", str(dpi), str(pdf_path), str(prefix)],
+            capture_output=True, text=True, timeout=90, check=False,
+        )
+        candidate = prefix.with_suffix(".png")
+        if proc.returncode == 0 and candidate.is_file():
+            return candidate
+    except Exception:
+        pass
+    return None
+
+
+def caption_match_distance(image_bbox: List[float], caption_bbox: List[float]) -> float:
+    """Prefer captions directly above/below an image in the same horizontal column."""
+    ix0, iy0, ix1, iy1 = image_bbox
+    cx0, cy0, cx1, cy1 = caption_bbox
+    iw = max(1.0, ix1 - ix0)
+    cw = max(1.0, cx1 - cx0)
+    overlap = max(0.0, min(ix1, cx1) - max(ix0, cx0))
+    horizontal_ratio = overlap / min(iw, cw)
+    if cy0 >= iy1:
+        vertical_gap = cy0 - iy1
+    elif cy1 <= iy0:
+        vertical_gap = iy0 - cy1
+    else:
+        vertical_gap = 0.0
+    return vertical_gap + (1.0 - min(1.0, horizontal_ratio)) * max(48.0, min(iw, cw) * 0.55)
+
+
+def attach_body_mentions(anchors: List[Dict[str, Any]], pages: List[Dict[str, Any]]) -> None:
+    for anchor in anchors:
+        caption = str(anchor.get("caption_preview", ""))
+        m = re.search(r"\b(Figure|Fig\.?|Table)\s*(\d+[A-Za-z]?)\b", caption, re.I)
+        if not m:
+            continue
+        kind = "table" if m.group(1).lower().startswith("table") else "figure"
+        number = m.group(2)
+        mention_re = re.compile(rf"\b(?:fig(?:ure)?s?\.?|tables?)\s*{re.escape(number)}\b", re.I)
+        mentions = []
+        for page in pages:
+            for line in str(page.get("text", "")).splitlines():
+                clean = " ".join(line.split())
+                if not clean or CAPTION_RE.match(clean):
+                    continue
+                if mention_re.search(clean):
+                    mentions.append({"pdf_page": page.get("pdf_page"), "snippet": clean[:240]})
+                    if len(mentions) >= 8:
+                        break
+            if len(mentions) >= 8:
+                break
+        anchor["body_mentions"] = mentions
+        anchor["reference_kind"] = kind
 
 
 def inches(emu: Optional[int]) -> Optional[float]:
@@ -240,6 +339,7 @@ def extract_pdf_full(
     max_pages: int = 40,
     render_dpi: int = 120,
     max_render_pages: int = 12,
+    ocr_languages: str = "eng+chi_sim",
 ) -> Dict[str, Any]:
     info: Dict[str, Any] = {
         "kind": "pdf",
@@ -253,6 +353,7 @@ def extract_pdf_full(
         "pages_summary": [],
         "figure_anchors": [],
         "extracted_figures": [],
+        "page_scan_images": [],
         "rendered_reference_pages": [],
         "full_text_json": None,
         "warnings": [],
@@ -288,26 +389,24 @@ def extract_pdf_full(
                     text = (page.get_text("text", sort=True) or "").strip()
                     status = "selectable_text_found" if len(text) >= 30 else "needs_ocr"
                     pw, ph = round(page.rect.width, 2), round(page.rect.height, 2)
-                    full_pages.append(
-                        {
-                            "pdf_page": pno,
-                            "printed_label": page.get_label(),
-                            "rotation": page.rotation,
-                            "size_points": [pw, ph],
-                            "chars": len(text),
-                            "status": status,
-                            "text": text,
-                        }
-                    )
-                    info["pages_summary"].append(
-                        {
-                            "pdf_page": pno,
-                            "printed_label": page.get_label(),
-                            "size_points": [pw, ph],
-                            "chars": len(text),
-                            "status": status,
-                        }
-                    )
+                    page_record = {
+                        "pdf_page": pno,
+                        "printed_label": page.get_label(),
+                        "rotation": page.rotation,
+                        "size_points": [pw, ph],
+                        "chars": len(text),
+                        "status": status,
+                        "text": text,
+                    }
+                    summary_record = {
+                        "pdf_page": pno,
+                        "printed_label": page.get_label(),
+                        "size_points": [pw, ph],
+                        "chars": len(text),
+                        "status": status,
+                    }
+                    full_pages.append(page_record)
+                    info["pages_summary"].append(summary_record)
 
                     # Detect Figure / Table caption anchor blocks with PDF point coordinates
                     page_anchors = []
@@ -332,6 +431,19 @@ def extract_pdf_full(
                         if xref in seen_xrefs:
                             continue
                         try:
+                            rects = page.get_image_rects(xref)
+                            if rects:
+                                page_area = max(1.0, page.rect.width * page.rect.height)
+                                max_area_ratio = max((r.width * r.height) / page_area for r in rects)
+                                if max_area_ratio >= 0.80:
+                                    info["page_scan_images"].append({
+                                        "pdf_page": pno,
+                                        "xref": xref,
+                                        "bbox_points": [round(rects[0].x0, 1), round(rects[0].y0, 1), round(rects[0].x1, 1), round(rects[0].y1, 1)],
+                                        "page_area_ratio": round(max_area_ratio, 3),
+                                    })
+                                    seen_xrefs.add(xref)
+                                    continue
                             base_im = doc.extract_image(xref)
                             iw, ih = int(base_im.get("width", 0)), int(base_im.get("height", 0))
                             if iw < 80 or ih < 80:
@@ -349,18 +461,22 @@ def extract_pdf_full(
                             fig_dir.mkdir(parents=True, exist_ok=True)
                             out_img = fig_dir / f"{stem}_p{pno:02d}_img{img_idx:02d}.{ext}"
                             out_img.write_bytes(img_bytes)
-                            rects = page.get_image_rects(xref)
                             bbox = [round(rects[0].x0, 1), round(rects[0].y0, 1), round(rects[0].x1, 1), round(rects[0].y1, 1)] if rects else None
                             nearest_cap = None
+                            caption_distance = None
                             if page_anchors and bbox:
-                                best_anc = min(page_anchors, key=lambda a: abs(a["rect_points"][1] - bbox[3]))
-                                nearest_cap = best_anc["caption_preview"]
+                                located_anchors = [a for a in page_anchors if a.get("rect_points")]
+                                best_anc = min(located_anchors, key=lambda a: caption_match_distance(bbox, a["rect_points"])) if located_anchors else None
+                                if best_anc:
+                                    caption_distance = round(caption_match_distance(bbox, best_anc["rect_points"]), 1)
+                                nearest_cap = best_anc["caption_preview"] if best_anc else None
                             rec = {
                                 "pdf_page": pno,
                                 "file": str(out_img),
                                 "pixel_size": [iw, ih],
                                 "bbox_points": bbox,
                                 "nearest_caption": nearest_cap,
+                                "caption_match_distance": caption_distance,
                                 "sha256": sha256_file(out_img),
                             }
                             page_imgs.append(rec)
@@ -378,12 +494,40 @@ def extract_pdf_full(
                             {"pdf_page": pno, "png": str(out_p), "dpi": render_dpi, "pixel_size": [pix.width, pix.height]}
                         )
                         rendered_count += 1
+                        if status == "needs_ocr" and shutil.which("tesseract"):
+                            ocr_text = ocr_image_text(out_p, ocr_languages)
+                            page_record["ocr_text"] = ocr_text
+                            page_record["ocr_chars"] = len(ocr_text)
+                            if len(ocr_text) >= 10:
+                                page_record["text"] = ocr_text
+                                page_record["chars"] = len(ocr_text)
+                                page_record["status"] = "ocr_text_found"
+                                summary_record["chars"] = len(ocr_text)
+                                summary_record["status"] = "ocr_text_found"
+                                summary_record["ocr_chars"] = len(ocr_text)
+                                for line in ocr_text.splitlines():
+                                    caption_line = " ".join(line.split())
+                                    if CAPTION_RE.match(caption_line):
+                                        info["figure_anchors"].append({
+                                            "pdf_page": pno,
+                                            "printed_label": page.get_label(),
+                                            "rect_points": None,
+                                            "caption_preview": caption_line[:220],
+                                            "detected_by": "ocr",
+                                        })
+                            else:
+                                summary_record["ocr_chars"] = len(ocr_text)
 
                 if doc.page_count > max_pages:
                     info["warnings"].append(f"PDF has {doc.page_count} pages; extracted first {max_pages}. Read remaining pages directly if needed.")
                 ocr_pages = [p["pdf_page"] for p in info["pages_summary"] if p["status"] == "needs_ocr"]
                 if ocr_pages:
-                    info["warnings"].append(f"Pages {ocr_pages} have minimal selectable text (needs_ocr); run tesseract or inspect rendered page PNGs.")
+                    if shutil.which("tesseract"):
+                        info["warnings"].append(f"Pages {ocr_pages} remain unreadable after OCR; inspect rendered page PNGs or supply a higher-quality scan.")
+                    else:
+                        info["warnings"].append(f"Pages {ocr_pages} have minimal selectable text (needs_ocr); Tesseract is unavailable, so inspect rendered page PNGs or install an OCR engine.")
+
+                attach_body_mentions(info["figure_anchors"], full_pages)
 
                 full_txt_path = work_dir / f"pdf_text_{stem}.json"
                 full_txt_path.write_text(
@@ -410,14 +554,44 @@ def extract_pdf_full(
     if pdftotext:
         proc = subprocess.run([pdftotext, "-layout", str(path), "-"], capture_output=True, text=True, timeout=30, check=False)
         if proc.returncode == 0:
-            pages = [p.strip() for p in proc.stdout.split("\x0c") if p.strip()]
+            raw_pages = proc.stdout.split("\x0c")
+            if raw_pages and not raw_pages[-1].strip():
+                raw_pages.pop()
+            pages = [pg.strip() for pg in raw_pages]
+            if not pages:
+                try:
+                    from pypdf import PdfReader
+                    pages = [""] * len(PdfReader(str(path)).pages)
+                except Exception:
+                    pages = [""]
             info["extractor"] = "pdftotext"
             info["page_count"] = len(pages)
             full_pages = [{"pdf_page": i, "chars": len(t), "status": "selectable_text_found" if len(t) >= 30 else "needs_ocr", "text": t} for i, t in enumerate(pages, start=1)]
+            if shutil.which("tesseract") and shutil.which("pdftoppm"):
+                for page_record in full_pages:
+                    if page_record["status"] != "needs_ocr":
+                        continue
+                    pno = int(page_record["pdf_page"])
+                    image_path = render_pdf_page_poppler(path, pno, page_dir / f"{stem}_p{pno:02d}.png", render_dpi)
+                    if image_path:
+                        info["rendered_reference_pages"].append({"pdf_page": pno, "png": str(image_path), "dpi": render_dpi})
+                        ocr_text = ocr_image_text(image_path, ocr_languages)
+                        page_record["ocr_text"] = ocr_text
+                        page_record["ocr_chars"] = len(ocr_text)
+                        if len(ocr_text) >= 10:
+                            page_record["text"] = ocr_text
+                            page_record["chars"] = len(ocr_text)
+                            page_record["status"] = "ocr_text_found"
             info["pages_summary"] = [
-                {"pdf_page": p["pdf_page"], "chars": p["chars"], "status": p["status"]}
+                {"pdf_page": p["pdf_page"], "chars": p["chars"], "status": p["status"], "ocr_chars": p.get("ocr_chars", 0)}
                 for p in full_pages
             ]
+            ocr_pages = [pg["pdf_page"] for pg in full_pages if pg["status"] == "needs_ocr"]
+            if ocr_pages:
+                if shutil.which("tesseract"):
+                    info["warnings"].append(f"Pages {ocr_pages} remain unreadable after OCR; inspect rendered page PNGs or supply a higher-quality scan.")
+                else:
+                    info["warnings"].append(f"Pages {ocr_pages} have minimal selectable text (needs_ocr); Tesseract is unavailable, so inspect rendered page PNGs or install an OCR engine.")
             # Populate figure_anchors heuristically from extracted page text
             anchors = []
             for p_obj in full_pages:
@@ -426,6 +600,7 @@ def extract_pdf_full(
                     if m:
                         anchors.append({"pdf_page": p_obj["pdf_page"], "label": f"{m.group(1)} {m.group(2)}", "rect_points": [36.0, 72.0, 576.0, 720.0], "caption_preview": line.strip()[:180]})
             info["figure_anchors"] = anchors
+            attach_body_mentions(info["figure_anchors"], full_pages)
             # Extract embedded raster images via pypdf when fitz is unavailable
             try:
                 from pypdf import PdfReader
@@ -495,13 +670,37 @@ def extract_tabular(path: Path) -> Dict[str, Any]:
             with path.open("r", encoding="utf-8-sig", newline="") as f:
                 reader = csv.DictReader(f, delimiter=delim)
                 out["sheets"].append(profile_rows("default", list(reader.fieldnames or []), list(reader)))
-        elif ext in (".xlsx", ".xlsm", ".xls") and importlib.util.find_spec("pandas") is not None:
-            import pandas as pd  # type: ignore
+        elif ext in (".xlsx", ".xlsm") and importlib.util.find_spec("openpyxl") is not None:
+            from openpyxl import load_workbook  # type: ignore
 
+            wb = load_workbook(str(path), read_only=True, data_only=True)
+            try:
+                for ws in wb.worksheets[:8]:
+                    rows_iter = ws.iter_rows(values_only=True)
+                    raw_header = next(rows_iter, ())
+                    headers = [str(v).strip() if v is not None else f"column_{i+1}" for i, v in enumerate(raw_header)]
+                    rows: List[Dict[str, Any]] = []
+                    truncated = False
+                    for ridx, vals in enumerate(rows_iter, 1):
+                        if ridx > 10000:
+                            truncated = True
+                            break
+                        if not any(v is not None for v in vals):
+                            continue
+                        rows.append({headers[i]: vals[i] if i < len(vals) else None for i in range(len(headers))})
+                    out["sheets"].append(profile_rows(str(ws.title), headers, rows))
+                    if truncated:
+                        out["warnings"].append(f"Sheet {ws.title!r} exceeded 10,000 data rows; profile is truncated.")
+            finally:
+                wb.close()
+        elif ext == ".xls" and importlib.util.find_spec("pandas") is not None:
+            import pandas as pd  # type: ignore
             xls = pd.ExcelFile(str(path))
             for sh in xls.sheet_names[:8]:
                 df = xls.parse(sh)
                 out["sheets"].append(profile_rows(str(sh), [str(c) for c in df.columns], df.to_dict(orient="records")))
+        elif ext in (".xlsx", ".xlsm", ".xls"):
+            out["warnings"].append("Spreadsheet parser unavailable: install openpyxl for .xlsx/.xlsm; install pandas + xlrd for legacy .xls.")
     except Exception as exc:
         out["warnings"].append(f"Table parse error: {exc}")
     return out
@@ -517,12 +716,19 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
     env = probe_environment()
     case_data: Optional[Dict[str, Any]] = None
+    input_warnings: List[str] = []
     case_path = in_dir / "case.json"
     if case_path.exists():
         try:
             case_data = json.loads(case_path.read_text(encoding="utf-8-sig"))
-        except Exception:
+            if not isinstance(case_data, dict):
+                case_data = None
+                input_warnings.append("case.json must contain a JSON object; defaults will be used.")
+        except Exception as exc:
             case_data = None
+            input_warnings.append(f"case.json could not be parsed ({exc}); defaults will be used.")
+    else:
+        input_warnings.append("case.json not found; default audience/duration/template settings will be used.")
 
     files_report: List[Dict[str, Any]] = []
     source_hashes: Dict[str, str] = {}
@@ -542,7 +748,8 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         entry: Dict[str, Any] = {"relative_path": rel, "path": str(p), "size_bytes": p.stat().st_size, "sha256": fhash, "ext": ext}
 
         if ext == ".pdf":
-            pinfo = extract_pdf_full(p, work_dir, max_pages=args.max_pdf_pages, render_dpi=args.render_dpi)
+            ocr_langs = str(case_data.get("ocr_languages", "eng+chi_sim")) if isinstance(case_data, dict) else "eng+chi_sim"
+            pinfo = extract_pdf_full(p, work_dir, max_pages=args.max_pdf_pages, render_dpi=args.render_dpi, ocr_languages=ocr_langs)
             entry["kind"] = "pdf"
             entry["page_count"] = pinfo["page_count"]
             entry["full_text_json"] = pinfo["full_text_json"]
@@ -579,6 +786,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     report = {
         "case_id": (case_data.get("case_id") or case_data.get("id")) if isinstance(case_data, dict) else None,
         "case_json": case_data,
+        "warnings": input_warnings,
         "input_dir": str(in_dir),
         "work_dir": str(work_dir),
         "environment": env,
@@ -614,6 +822,8 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         "",
         "## Files Inventory",
     ]
+    for warning in input_warnings:
+        md_lines += [f"- WARNING: {warning}"]
     for f in files_report:
         md_lines.append(f"- `{f['relative_path']}` ({f['kind']}, {f['size_bytes']} bytes, sha256=`{f['sha256'][:12]}`)")
     if pdfs_info:
@@ -786,6 +996,217 @@ def cmd_crop(args: argparse.Namespace) -> int:
     return 0
 
 
+
+
+def cmd_scaffold(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir).resolve()
+    rep_path = work_dir / "intake_report.json"
+    if not rep_path.is_file():
+        print(f"scaffold: intake_report.json not found in {work_dir}; run inspect first.", file=sys.stderr)
+        return 1
+    intake = json.loads(rep_path.read_text(encoding="utf-8"))
+    case_data = intake.get("case_json") if isinstance(intake.get("case_json"), dict) else {}
+    inv_path = Path(intake["presentations_inventory_path"]) if intake.get("presentations_inventory_path") else None
+    inv_raw = json.loads(inv_path.read_text(encoding="utf-8")) if (inv_path and inv_path.is_file()) else []
+    inv_list = inv_raw.get("presentations", []) if isinstance(inv_raw, dict) else (inv_raw if isinstance(inv_raw, list) else [])
+
+    prof_path = Path(__file__).resolve().parent.parent / "references" / "audience_profiles.json"
+    profs = json.loads(prof_path.read_text(encoding="utf-8")).get("duration_profiles", {}) if prof_path.is_file() else {}
+
+    audience = args.audience or case_data.get("audience") or "interdisciplinary"
+    max_seconds = int(args.max_seconds or case_data.get("max_seconds") or case_data.get("duration_seconds") or 600)
+    dp_key = "lightning_5min" if max_seconds <= 360 else ("conference_10min" if max_seconds <= 720 else ("seminar_15min" if max_seconds <= 1080 else "defense_25min"))
+    dp = profs.get(dp_key, {})
+    rec_min, rec_max = dp.get("recommended_slides", [5, 8])
+    max_slides = int(args.max_slides or case_data.get("max_slides") or case_data.get("slide_count") or rec_max)
+
+    # Pick template / starting_deck
+    mode = str(case_data.get("mode") or "new").lower()
+    tpl_file = None
+    starting_file = None
+    title_layout: Any = 0
+    content_layout: Any = 1
+    if inv_list:
+        want_name = Path(str(case_data.get("starting_deck") or case_data.get("template") or "")).name.lower()
+        matched = [t for t in inv_list if want_name and str(t.get("filename", "")).lower() == want_name]
+        potx = [t for t in inv_list if str(t.get("filename", "")).lower().endswith(".potx")]
+        chosen = matched[0] if matched else (potx[0] if potx else inv_list[0])
+        if mode == "edit" or (case_data.get("starting_deck") and chosen["existing_slides_count"] > 0):
+            mode = "edit"
+            starting_file = chosen["file"]
+        else:
+            mode = "new"
+            tpl_file = chosen["file"]
+        lys = chosen.get("layouts", [])
+        if lys:
+            t_cand = next((ly for ly in lys if "title slide" in ly["name"].lower() or ly["index"] == 0), lys[0])
+            c_cand = next((ly for ly in lys if "title only" in ly["name"].lower()), None) or next((ly for ly in lys if "content" in ly["name"].lower() or ly["index"] == 1), lys[min(1, len(lys) - 1)])
+            title_layout = t_cand["index"]
+            content_layout = c_cand["index"]
+
+    # Build a granular source inventory without guessing the scientific role of a figure.
+    # A caption/anchor is not enough to decide whether an item is prior work, a schematic,
+    # a method specification, or new experimental evidence.
+    sources: List[Dict[str, Any]] = []
+    s_idx = 1
+    for pdf in intake.get("pdfs", []):
+        page_records = []
+        if pdf.get("full_text_json") and Path(pdf["full_text_json"]).is_file():
+            try:
+                page_records = json.loads(Path(pdf["full_text_json"]).read_text(encoding="utf-8")).get("pages", [])
+            except Exception:
+                page_records = []
+        for page in page_records[:80]:
+            label = str(page.get("printed_label") or "").strip()
+            locator = f"PDF p.{page.get('pdf_page', '?')}" + (f" (printed label {label})" if label else "")
+            sources.append({
+                "id": f"S{s_idx}",
+                "file": pdf["filename"],
+                "locator": locator,
+                "evidence_kind": "unclassified",
+                "summary": str(page.get("text", "")).strip()[:240],
+            })
+            s_idx += 1
+        if not page_records:
+            sources.append({
+                "id": f"S{s_idx}", "file": pdf["filename"],
+                "locator": f"PDF p.1-{max(1, pdf.get('page_count', 1))}",
+                "evidence_kind": "unclassified",
+                "summary": "Page-level extraction unavailable; inspect the source PDF directly.",
+            })
+            s_idx += 1
+        for anc in pdf.get("figure_anchors", [])[:100]:
+            caption = str(anc.get("caption_preview") or "").strip()
+            sources.append({
+                "id": f"S{s_idx}",
+                "file": pdf["filename"],
+                "locator": f"PDF p.{anc.get('pdf_page', '?')} · {caption[:100] or 'figure/table caption anchor'}",
+                "evidence_kind": "unclassified",
+                "summary": caption[:240],
+            })
+            s_idx += 1
+    for tb in intake.get("tables", []):
+        for sh in tb.get("sheets", [])[:2]:
+            sources.append({
+                "id": f"S{s_idx}",
+                "file": tb["filename"],
+                "locator": f"sheet:{sh['sheet']} ({sh['row_count']} rows)",
+                "evidence_kind": "unclassified",
+                "summary": ", ".join(sh.get("columns", [])[:12]),
+            })
+            s_idx += 1
+    for doc in intake.get("text_docs", []):
+        sources.append({
+            "id": f"S{s_idx}", "file": doc["relative_path"],
+            "locator": f"full text ({doc.get('chars', 0)} characters)",
+            "evidence_kind": "unclassified",
+            "summary": str(doc.get("preview", ""))[:240],
+        })
+        s_idx += 1
+    if not sources:
+        sources.append({"id": "S1", "file": "input", "locator": "primary_input", "evidence_kind": "experimental_data"})
+
+    default_ev = [sources[0]["id"]]
+    arc = dp.get("default_arc") or [
+        {"role": "title", "pct_time": 10, "purpose": "Title and take-home hook"},
+        {"role": "motivation", "pct_time": 20, "purpose": "Problem and research gap"},
+        {"role": "method", "pct_time": 25, "purpose": "Core mechanism/method"},
+        {"role": "main_result", "pct_time": 30, "purpose": "Primary quantitative evidence"},
+        {"role": "conclusion", "pct_time": 15, "purpose": "Takeaway and limitations"},
+    ]
+    arc = arc[:max(1, max_slides)]
+    total_pct = max(1, sum(a.get("pct_time", 20) for a in arc))
+    usable_sec = int(max_seconds * 0.9)
+
+    slides: List[Dict[str, Any]] = []
+    if mode == "edit" and inv_list:
+        n_orig = max(1, inv_list[0].get("existing_slides_count", 1))
+        keep = list(range(1, min(n_orig, max_slides) + 1))
+        per_s = max(15, usable_sec // max(1, len(keep)))
+        for k in keep:
+            slides.append({
+                "id": f"s{k}",
+                "slide": k,
+                "seconds": per_s,
+                "evidence": default_ev,
+                "notes": {"guide": f"Refine slide {k} for {audience} audience within {max_seconds}s budget."},
+            })
+        while sum(s["seconds"] for s in slides) > max_seconds and any(s["seconds"] > 15 for s in slides):
+            for s in sorted(slides, key=lambda x: -x["seconds"]):
+                if sum(x["seconds"] for x in slides) <= max_seconds:
+                    break
+                if s["seconds"] > 15:
+                    s["seconds"] -= 5
+        plan: Dict[str, Any] = {
+            "schema_version": "1.0.0",
+            "input_id": intake.get("case_id") or "scaffold_deck",
+            "mode": "edit",
+            "starting_deck": starting_file,
+            "keep_slides": keep,
+            "audience": audience,
+            "max_seconds": max_seconds,
+            "max_slides": max_slides,
+            "sources": sources,
+            "slides": slides,
+            "planning_warnings": list(intake.get("warnings", [])) + [
+                "All automatically inventoried sources are marked unclassified. Verify each source's role (experimental_data, schematic_diagram, prior_work, method_spec) against the original material before using it to support a claim."
+            ],
+        }
+    else:
+        for i, step in enumerate(arc, 1):
+            sec = max(15, int(round(usable_sec * step.get("pct_time", 20) / total_pct)))
+            role = step.get("role", f"section_{i}")
+            sl: Dict[str, Any] = {
+                "id": f"s{i}_{role}",
+                "role": role,
+                "layout": title_layout if i == 1 else content_layout,
+                "seconds": sec,
+                "title": str(step.get("purpose", role)).strip() or role,
+                "evidence": default_ev,
+                "notes": {"guide": f"Explain {step.get('purpose', role)} for {audience} audience."},
+            }
+            if i == 1:
+                sl["subtitle"] = f"{audience} · {max_seconds // 60} min"
+            slides.append(sl)
+        # Ensure sum(seconds) <= max_seconds
+        while sum(s["seconds"] for s in slides) > max_seconds and any(s["seconds"] > 15 for s in slides):
+            for s in sorted(slides, key=lambda x: -x["seconds"]):
+                if sum(x["seconds"] for x in slides) <= max_seconds:
+                    break
+                if s["seconds"] > 15:
+                    s["seconds"] -= 5
+        plan = {
+            "schema_version": "1.0.0",
+            "input_id": intake.get("case_id") or "scaffold_deck",
+            "mode": "new",
+            **({"template": tpl_file} if tpl_file else {}),
+            "audience": audience,
+            "max_seconds": max_seconds,
+            "max_slides": max_slides,
+            "sources": sources,
+            "slides": slides,
+            "planning_warnings": list(intake.get("warnings", [])) + [
+                "All automatically inventoried sources are marked unclassified. Verify each source's role (experimental_data, schematic_diagram, prior_work, method_spec) against the original material before using it to support a claim."
+            ],
+        }
+
+    plan["draft"] = True
+    plan["review_required"] = {
+        "unclassified_sources": [s["id"] for s in sources if s.get("evidence_kind") == "unclassified"],
+        "actions": [
+            "Replace generic titles and narrative with claims grounded in the actual source.",
+            "Inspect and classify every used source before building.",
+            "Add a short evidence_excerpt for every used source.",
+        ],
+    }
+
+    out_path = Path(args.out).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"status": "draft", "classification_required": bool(plan["review_required"]["unclassified_sources"]), "scaffold": str(out_path), "mode": plan["mode"], "slides": len(slides), "profile": dp_key, "sources": len(sources)}, ensure_ascii=False))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -804,9 +1225,18 @@ def main() -> int:
     sp_cr.add_argument("--dpi", type=int, default=240)
     sp_cr.add_argument("--report", default=None, help="Optional JSON crop receipt path.")
 
+    sp_sc = sub.add_parser("scaffold", help="Generate a valid starter slide_plan.json from intake_report.json.")
+    sp_sc.add_argument("--work-dir", required=True)
+    sp_sc.add_argument("--out", required=True)
+    sp_sc.add_argument("--audience", default=None)
+    sp_sc.add_argument("--max-seconds", type=int, default=None)
+    sp_sc.add_argument("--max-slides", type=int, default=None)
+
     args = ap.parse_args()
     if args.command == "inspect":
         return cmd_inspect(args)
+    if args.command == "scaffold":
+        return cmd_scaffold(args)
     return cmd_crop(args)
 
 

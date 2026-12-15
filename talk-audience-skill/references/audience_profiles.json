@@ -94,6 +94,7 @@
     }
   },
   "evidence_kinds": {
+    "unclassified": "Automatically inventoried source whose role has not yet been verified; do not use as final support until classified.",
     "experimental_data": "Quantitative measurement, benchmark table, or empirical plot from this paper.",
     "schematic_diagram": "Conceptual mechanism, pipeline architecture, or experimental setup schematic (NOT empirical proof).",
     "prior_work": "Published baseline, reference figure, or background context from cited literature (must be attributed).",
